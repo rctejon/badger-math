@@ -18,3 +18,5 @@ compiled/
 *.so
 *.dylib
 *.log
+bazel-*
+MODULE.bazel.lock

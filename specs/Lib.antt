@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌
+
+-- The ends of an i32's range, 2^31 - 1 and -2^31.
+abbrev pub max32 : ℤ
+max32 = pos 65536 *ℤ pos 32768 -ℤ pos 1
+
+abbrev pub min32 : ℤ
+min32 = pos 0 -ℤ pos 65536 *ℤ pos 32768

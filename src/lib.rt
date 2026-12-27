@@ -1,0 +1,20 @@
+//! Fixed-point math for Badger Engine. A Q16.16 number is an `i32` with 16 fraction bits.
+
+#![targets("x86_64-linux")]
+
+/// Adds two Q16.16 numbers. A sum outside the range becomes the nearest end of it.
+#[total]
+pub fn add_sat(a: i32, b: i32) -> i32
+    ensures low { a +ℤ b <ℤ specs.min32 → result ≡ specs.min32 }
+    ensures high { specs.max32 <ℤ a +ℤ b → result ≡ specs.max32 }
+    ensures exact { ¬ (a +ℤ b <ℤ specs.min32) → ¬ (specs.max32 <ℤ a +ℤ b) → result ≡ a +ℤ b }
+{
+    let s = (a as i64) + (b as i64);
+    if s > i32::MAX as i64 {
+        i32::MAX
+    } else if s < i32::MIN as i64 {
+        i32::MIN
+    } else {
+        s as i32
+    }
+}

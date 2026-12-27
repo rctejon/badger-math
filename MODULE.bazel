@@ -1,0 +1,9 @@
+"""Badger Engine math, verified with Rattle. The path is where vm/toolchain.sh puts the toolchain."""
+
+module(name = "badger_math")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/opt/badger/rattle/rattle",
+)
