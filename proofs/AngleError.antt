@@ -1,0 +1,367 @@
+-- The sine and cosine of `src/angle.rt`, up to 45 degrees, against the real functions in AnTT's library of reals.
+-- The results are `sine_error` and `cosine_error` at the end: each is within half a step of the real value.
+--
+-- 1. `quarter_turn`: pi / 2 is between two neighbors on a grid of 2^-40, by the sign of the cosine there.
+-- 2. So an angle is within 2^-41 of a fraction, and its sine is within 2^-41 of the fraction's.
+-- 3. The sine of a fraction is within `2 * x ^ n / n!` of Taylor's polynomial with n terms.
+-- 4. That polynomial is a fraction too, so AngleTable compares it with our result by whole numbers, angle by angle.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌ as ◌≤ℕ◌
+from Rattle.badger_math.specs use half_cosine, half_sine
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from Rattle.badger_math.crate.proofs.AngleTable use
+    added, both-true, cosine_table, denominator, fits, fits_integer, quarter,
+    scale, sine_table, taken, total
+from native.Bool use leb-eq-true_iff
+from native.Nat use mul-pos, pow-succ', pow-zero
+from reals.Analysis.Pi use In-π/2, cos-π/2, π, π/2
+from reals.Analysis.Series use Past, divided, divided-suc, divided-zero, next, partial, partial-suc, partial-zero
+from reals.Analysis.Trig use
+    cos, cos_falls, cos_lipschitz, cos_remainder, sin, sin_lipschitz, sin_remainder, wave, wave-one, wave-zero,
+    wave_step
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use In, neg, rat, whole, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use algebra, fold-rat, reify, ≤_of_not-≤, ≤_stable, ≤_trans
+from reals.Field.Size use
+    mul_cancel, whole-add, whole-mul, whole-pos, whole_mono, whole_nonneg, ≤±_self
+from reals.Rational.Rat use ℚ, ◌//◌
+from reals.Solver.Linear use decide, lin, multiple, of_≡, over, refute, to_≡, ◌&◌, ◌✕◌
+from reals.Solver.Poly use alike, follows, var, ⊖, ◌⊕◌, ◌⊗◌
+from reals.Solver.Ring use ring
+from std.Bool use false≢true, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Taylor's polynomial at the fraction x = a / d, in whole numbers
+
+divided-step : (D' D K d S x A P : ℝ)
+    → K * D' ≡ x * D
+    → x * d ≡ A
+    → D * S ≡ P
+    → D' * (K * d * S) ≡ A * P
+divided-step = over (algebra ℝ) 8 _ λ ρ. simp (reify, fold-rat ρ) λ p q r.
+    to_≡ (
+      lin
+        (multiple (var 3 ⊗ var 4) (of_≡ p) & multiple (var 1 ⊗ var 4) (of_≡ q) & multiple (var 6) (of_≡ r))
+        unfold follows in tt)
+
+whole-scale : (d n : ℕ) → whole {R = ℝ} (scale d (suc n)) ≡ whole (suc n) * whole d * whole (scale d n)
+whole-scale d n = whole-mul _ _ ∙ ap (λ w. w * whole (scale d n)) (whole-mul (suc n) d)
+
+one-one : (x : ℝ) → 𝟙 * whole 1 ≡ 𝟙 {R = ℝ}
+one-one = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+-- x ^ n / n! is a ^ n / (n! * d ^ n)
+divided-whole : (x : ℝ) (a d : ℕ)
+    → x * whole d ≡ whole a
+    → (n : ℕ) → divided n x * whole (scale d n) ≡ whole (Nat.◌^◌ a n)
+divided-whole x a d e zero =
+    ap (λ w. w * whole 1) (divided-zero x) ∙ one-one x ∙ ap whole (sym (pow-zero a))
+divided-whole x a d e (suc n) =
+    ap (λ w. divided (suc n) x * w) (whole-scale d n)
+    ∙ divided-step _ _ _ _ _ _ _ _ (divided-suc n x) e (divided-whole x a d e n)
+    ∙ sym (ap whole (pow-succ' a n) ∙ whole-mul a _)
+
+partial-step : (p C D K d S G H g h P : ℝ)
+    → C ≡ g - h
+    → D * S ≡ P
+    → p * S + H ≡ G
+    → (p + C * D) * (K * d * S) + K * d * (H + h * P) ≡ K * d * (G + g * P)
+partial-step = over (algebra ℝ) 11 _ λ ρ. simp (reify, fold-rat ρ) λ p q r.
+    to_≡ (
+      lin
+        (multiple (var 3 ⊗ var 4 ⊗ var 2 ⊗ var 5) (of_≡ p)
+          & multiple (var 3 ⊗ var 4 ⊗ (var 8 ⊕ ⊖ (var 9))) (of_≡ q)
+          & multiple (var 3 ⊗ var 4) (of_≡ r))
+        unfold follows in tt)
+
+whole-total : (g : ℕ → ℕ) (a d n : ℕ)
+    → whole {R = ℝ} (total g a d (suc n))
+      ≡ whole (suc n) * whole d * (whole (total g a d n) + whole (g n) * whole (Nat.◌^◌ a n))
+whole-total g a d n =
+    whole-mul _ _
+    ∙ ap (λ w. w * whole (Nat.◌+◌ (total g a d n) (Nat.◌*◌ (g n) (Nat.◌^◌ a n)))) (whole-mul (suc n) d)
+    ∙ ap (λ w. whole (suc n) * whole d * w) (
+        whole-add _ _ ∙ ap (λ w. whole (total g a d n) + w) (whole-mul _ _))
+
+zeros : (x : ℝ) → 𝟘 * whole 1 + whole 0 ≡ whole {R = ℝ} 0
+zeros = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+-- The terms added less the terms taken are the polynomial.
+partial-whole : (c : ℕ → ℚ) (g h : ℕ → ℕ)
+    → ((k : ℕ) → rat {R = ℝ} (c k) ≡ whole (g k) - whole (h k))
+    → (x : ℝ) (a d : ℕ) → x * whole d ≡ whole a
+    → (n : ℕ) → partial c n x * whole (scale d n) + whole (total h a d n) ≡ whole (total g a d n)
+partial-whole c g h signs x a d e zero = ap (λ w. w * whole 1 + whole 0) (partial-zero c x) ∙ zeros x
+partial-whole c g h signs x a d e (suc n) =
+    ap (λ w. w * whole (scale d (suc n)) + whole (total h a d (suc n))) (partial-suc c n x)
+    ∙ ap (λ w. (partial c n x + rat (c n) * divided n x) * w + whole (total h a d (suc n))) (whole-scale d n)
+    ∙ ap
+        (λ w.
+          (partial c n x + rat (c n) * divided n x) * (whole (suc n) * whole d * whole (scale d n)) + w)
+        (whole-total h a d n)
+    ∙ partial-step _ _ _ _ _ _ _ _ _ _ _ (signs n) (divided-whole x a d e n)
+        (partial-whole c g h signs x a d e n)
+    ∙ sym (whole-total g a d n)
+
+-- ---- the signs of the series
+
+swap : (w a b : ℝ) → w ≡ a - b → neg w ≡ b - a
+swap = over (algebra ℝ) 3 _ λ ρ. simp reify λ h. to_≡ (lin (of_≡ h) unfold follows in tt)
+
+zero-sign : (x : ℝ) → 𝟘 ≡ whole {R = ℝ} 0 - whole 0
+zero-sign = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+one-sign : (x : ℝ) → 𝟙 ≡ whole {R = ℝ} 1 - whole 0
+one-sign = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+signs : (k : ℕ) → rat {R = ℝ} (wave k) ≡ whole (added k) - whole (taken k)
+signs zero = wave-zero ∙ zero-sign 𝟘
+signs (suc zero) = wave-one ∙ one-sign 𝟘
+signs (suc (suc k)) = wave_step k ∙ swap _ _ _ (signs k)
+
+next_signs : (k : ℕ) → rat {R = ℝ} (next wave k) ≡ whole (added (suc k)) - whole (taken (suc k))
+next_signs k = signs (suc k)
+
+-- ---- a quarter turn: pi / 2 is between two neighboring fractions
+
+abbrev low : ℝ
+low = rat (1_727_108_826_178 // 1_099_511_627_776)
+
+abbrev high : ℝ
+high = rat (1_727_108_826_179 // 1_099_511_627_776)
+
+low-is : (x : ℝ) → low * whole 1_099_511_627_776 ≡ whole {R = ℝ} 1_727_108_826_178
+low-is = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+high-is : (x : ℝ) → high * whole 1_099_511_627_776 ≡ whole {R = ℝ} 1_727_108_826_179
+high-is = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+In-low : (x : ℝ) → (𝟘 ≤ low) × (low ≤ whole 2)
+In-low = over (algebra ℝ) 1 _ λ ρ.
+    simp (reify, fold-rat ρ) ((decide unfold follows in tt, decide unfold follows in tt))
+
+In-high : (x : ℝ) → (𝟘 ≤ high) × (high ≤ whole 2)
+In-high = over (algebra ℝ) 1 _ λ ρ.
+    simp (reify, fold-rat ρ) ((decide unfold follows in tt, decide unfold follows in tt))
+
+past-20 : (x : ℝ) → x ≤ whole 2 → Past x 20
+past-20 = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+abbrev c-added : ℕ → ℕ
+c-added k = added (suc k)
+
+abbrev c-taken : ℕ → ℕ
+c-taken k = taken (suc k)
+
+-- c is the cosine, p the polynomial with 20 terms, and 2 * E bounds the rest.
+not-below : (c p E S up down P : ℝ)
+    → p * S + down ≡ up
+    → c - p ≤± whole 2 * E
+    → E * S ≡ P
+    → 𝟘 ≤ S
+    → down + whole 2 * P + 𝟙 ≤ up
+    → ¬ (c ≤ 𝟘)
+not-below = over (algebra ℝ) 7 _ λ ρ. simp (reify, fold-rat ρ) λ a b e s t n.
+    refute (of_≡ a & b.0 ✕ s & of_≡ e & t & n ✕ s) unfold follows in tt
+
+not-above : (c p E S up down P : ℝ)
+    → p * S + down ≡ up
+    → c - p ≤± whole 2 * E
+    → E * S ≡ P
+    → 𝟘 ≤ S
+    → up + whole 2 * P + 𝟙 ≤ down
+    → ¬ (𝟘 ≤ c)
+not-above = over (algebra ℝ) 7 _ λ ρ. simp (reify, fold-rat ρ) λ a b e s t n.
+    refute (of_≡ a & b.1 ✕ s & of_≡ e & t & n ✕ s) unfold follows in tt
+
+whole-gap : (m u n : ℕ)
+    → Nat.◌+◌ (Nat.◌+◌ m (Nat.◌*◌ 2 u)) 1 ≤ℕ n
+    → whole {R = ℝ} m + whole 2 * whole u + 𝟙 ≤ whole n
+whole-gap m u n h =
+    subst (λ w. w ≤ whole n)
+      (whole-add _ 1 ∙ ap (λ w. w + 𝟙) (whole-add m _ ∙ ap (λ w. whole m + w) (whole-mul 2 u)))
+      (whole_mono ℝ _ _ h)
+
+abbrev tail : ℕ → ℕ
+tail a = Nat.◌^◌ a 20
+
+abbrev grid : ℕ
+grid = 1_099_511_627_776
+
+cos-low : ¬ (cos low ≤ 𝟘)
+cos-low =
+    not-below _ _ _ _ _ _ _
+      (partial-whole (next wave) c-added c-taken next_signs low quarter grid (low-is 𝟘) 20)
+      (cos_remainder 20 low low (≤±_self low (In-low 𝟘).0) (past-20 low (In-low 𝟘).1))
+      (divided-whole low quarter grid (low-is 𝟘) 20) (whole_nonneg ℝ _)
+      (whole-gap (total c-taken quarter grid 20) (tail quarter) (total c-added quarter grid 20)
+        ((leb-eq-true_iff _ _).0 refl))
+
+cos-high : ¬ (𝟘 ≤ cos high)
+cos-high =
+    not-above _ _ _ _ _ _ _
+      (partial-whole (next wave) c-added c-taken next_signs high (suc quarter) grid (high-is 𝟘) 20)
+      (cos_remainder 20 high high (≤±_self high (In-high 𝟘).0) (past-20 high (In-high 𝟘).1))
+      (divided-whole high (suc quarter) grid (high-is 𝟘) 20) (whole_nonneg ℝ _)
+      (whole-gap (total c-added (suc quarter) grid 20) (tail (suc quarter))
+        (total c-taken (suc quarter) grid 20) ((leb-eq-true_iff _ _).0 refl))
+
+π/2_nonneg : 𝟘 ≤ π/2
+π/2_nonneg = ≤_trans _ _ _ (whole_mono ℝ 0 1 omega) In-π/2.0
+
+pub quarter_turn : In low high π/2
+quarter_turn =
+    (≤_stable _ _ λ n. cos-low (
+        subst (λ w. cos low ≤ w) cos-π/2 (cos_falls π/2 low π/2_nonneg (≤_of_not-≤ _ _ n) (In-low 𝟘).1)),
+      ≤_stable _ _ λ n. cos-high (
+        subst (λ w. w ≤ cos high) cos-π/2 (cos_falls high π/2 (In-high 𝟘).0 (≤_of_not-≤ _ _ n) In-π/2.1)))
+
+-- ---- from the table to the real functions
+
+-- f is the function at the fraction, p its polynomial, and 2 * E bounds the rest. This is `fits`, times S.
+scaled_close : (f p E S V up down P : ℝ)
+    → p * S + down ≡ up
+    → f - p ≤± whole 2 * E
+    → E * S ≡ P
+    → 𝟘 ≤ S
+    → whole 1_099_511_627_776 * (up + whole 2 * P) + S
+      ≤ whole 16_777_216 * (V * S + whole 65536 * down) + whole 8_388_608 * S
+    → whole 16_777_216 * (V * S + whole 65536 * (down + whole 2 * P)) + S
+      ≤ whole 1_099_511_627_776 * up + whole 8_388_608 * S
+    → (S * (whole 65536 * f - V) ≤ S * (½ - rat (1 // 16_777_216)))
+      × (S * (V - whole 65536 * f) ≤ S * (½ - rat (1 // 16_777_216)))
+scaled_close = over (algebra ℝ) 8 _ λ ρ. simp (reify, fold-rat ρ) λ a b e s h k.
+    (lin (of_≡ a & b.1 ✕ s & of_≡ e & h) unfold follows in tt,
+      lin (of_≡ a & b.0 ✕ s & of_≡ e & k) unfold follows in tt)
+
+-- The angle moves by at most 2^-41 when the fraction takes pi's place, and so do sine and cosine.
+move : (f g V : ℝ)
+    → g - f ≤± rat (1 // 2_199_023_255_552)
+    → whole 65536 * f - V ≤ ½ - rat (1 // 16_777_216)
+    → V - whole 65536 * f ≤ ½ - rat (1 // 16_777_216)
+    → whole 65536 * g - V ≤± ½
+move = over (algebra ℝ) 3 _ λ ρ. simp (reify, fold-rat ρ) λ a h k.
+    (lin (a.0 & k) unfold follows in tt, lin (a.1 & h) unfold follows in tt)
+
+abbrev Upper : (value up down s u : ℕ) → Type 0
+Upper value up down s u =
+    Nat.◌+◌ (Nat.◌*◌ 1_099_511_627_776 (Nat.◌+◌ up (Nat.◌*◌ 2 u))) s
+    ≤ℕ Nat.◌+◌ (Nat.◌*◌ 16_777_216 (Nat.◌+◌ (Nat.◌*◌ value s) (Nat.◌*◌ 65536 down))) (Nat.◌*◌ 8_388_608 s)
+
+abbrev Lower : (value up down s u : ℕ) → Type 0
+Lower value up down s u =
+    Nat.◌+◌ (Nat.◌*◌ 16_777_216
+        (Nat.◌+◌ (Nat.◌*◌ value s) (Nat.◌*◌ 65536 (Nat.◌+◌ down (Nat.◌*◌ 2 u))))) s
+    ≤ℕ Nat.◌+◌ (Nat.◌*◌ 1_099_511_627_776 up) (Nat.◌*◌ 8_388_608 s)
+
+fits-both : (value up down s u : ℕ)
+    → fits value up down s (Nat.◌*◌ 2 u) ≡ true
+    → Upper value up down s u × Lower value up down s u
+fits-both value up down s u h =
+    let (a, b) = both-true _ _ h in ((leb-eq-true_iff _ _).0 a, (leb-eq-true_iff _ _).0 b)
+
+upper-real : (value up down s u : ℕ)
+    → Upper value up down s u
+    → whole {R = ℝ} 1_099_511_627_776 * (whole up + whole 2 * whole u) + whole s
+      ≤ whole 16_777_216 * (whole value * whole s + whole 65536 * whole down) + whole 8_388_608 * whole s
+upper-real value up down s u h = simp (sym (whole-add _ _), sym (whole-mul _ _)) (whole_mono ℝ _ _ h)
+
+lower-real : (value up down s u : ℕ)
+    → Lower value up down s u
+    → whole {R = ℝ} 16_777_216
+        * (whole value * whole s + whole 65536 * (whole down + whole 2 * whole u)) + whole s
+      ≤ whole 1_099_511_627_776 * whole up + whole 8_388_608 * whole s
+lower-real value up down s u h = simp (sym (whole-add _ _), sym (whole-mul _ _)) (whole_mono ℝ _ _ h)
+
+-- The same number as a real.
+abbrev pub real : ℤ → ℝ
+real (pos n) = whole n
+real (negsuc n) = neg (whole (suc n))
+
+scale-pos : (d n : ℕ) → Nat.◌<◌ 0 d → Nat.◌<◌ 0 (scale d n)
+scale-pos d zero h = omega
+scale-pos d (suc n) h = mul-pos (mul-pos {m = suc n} {n = d} omega h) (scale-pos d n h)
+
+-- For a function f that is within 2 * E of the polynomial p at the fraction, and a real g near f.
+near : (value : ℤ) (f g p E : ℝ) (up down n a : ℕ)
+    → p * whole (scale denominator n) + whole down ≡ whole up
+    → f - p ≤± whole 2 * E
+    → E * whole (scale denominator n) ≡ whole (Nat.◌^◌ a n)
+    → fits_integer value up down (scale denominator n) (Nat.◌*◌ 2 (Nat.◌^◌ a n)) ≡ true
+    → g - f ≤± rat (1 // 2_199_023_255_552)
+    → whole 65536 * g - real value ≤± ½
+near (pos v) f g p E up down n a ps rest es fit moved =
+    let s = scale denominator n in
+    let (h, k) = fits-both v up down s (Nat.◌^◌ a n) fit in
+    let (x, y) =
+      scaled_close f p E (whole s) (whole v) (whole up) (whole down) (whole (Nat.◌^◌ a n)) ps rest es
+        (whole_nonneg ℝ s) (upper-real v up down s _ h) (lower-real v up down s _ k) in
+    let positive = whole-pos ℝ s (scale-pos denominator n omega) in
+    move f g (whole v) moved (mul_cancel (whole s) _ _ positive x) (mul_cancel (whole s) _ _ positive y)
+near (negsuc v) f g p E up down n a ps rest es fit moved = elim (false≢true fit) [ ]
+
+-- ---- the angle
+
+-- x steps of 1/65536 turn, in radians: 2 * pi * x / 65536.
+abbrev pub radians : ℕ → ℝ
+radians x = π * (whole x * rat (1 // 32768))
+
+abbrev fraction : ℕ → ℝ
+fraction x = whole quarter * whole x * rat (1 // 18_014_398_509_481_984)
+
+fraction-is : (x : ℕ) → fraction x * whole denominator ≡ whole (Nat.◌*◌ quarter x)
+fraction-is x = go (whole x) ∙ sym (whole-mul quarter x)
+  where
+    go : (x : ℝ) → whole quarter * x * rat (1 // 18_014_398_509_481_984) * whole denominator ≡ whole quarter * x
+    go = over (algebra ℝ) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+In-fraction : (x : ℝ)
+    → 𝟘 ≤ x
+    → x ≤ whole 8192
+    → (𝟘 ≤ whole quarter * x * rat (1 // 18_014_398_509_481_984))
+      × (whole quarter * x * rat (1 // 18_014_398_509_481_984) ≤ whole 2)
+In-fraction = over (algebra ℝ) 1 _ λ ρ.
+    simp (reify, fold-rat ρ) λ h k. (lin h unfold follows in tt, lin k unfold follows in tt)
+
+near-fraction : (p x : ℝ)
+    → In low high (½ * p)
+    → 𝟘 ≤ x
+    → x ≤ whole 8192
+    → p * (x * rat (1 // 32768)) - whole quarter * x * rat (1 // 18_014_398_509_481_984)
+      ≤± rat (1 // 2_199_023_255_552)
+near-fraction = over (algebra ℝ) 2 _ λ ρ. simp (reify, fold-rat ρ) λ q h k.
+    (lin (q.0 ✕ h & k) unfold follows in tt, lin (q.1 ✕ h & k) unfold follows in tt)
+
+past : (x : ℝ) → x ≤ whole 2 → Past x 13 × Past x 14
+past = over (algebra ℝ) 1 _ λ ρ.
+    simp (reify, fold-rat ρ) λ h. (lin h unfold follows in tt, lin h unfold follows in tt)
+
+-- ---- the results
+
+-- From 0 to 45 degrees, the crate's sine is within half a step of the real sine.
+pub sine_error : (x : ℕ) → x ≤ℕ 8192 → whole 65536 * sin (radians x) - real (half_sine (pos x)) ≤± ½
+sine_error x h =
+    let r = fraction x in
+    let small = whole_mono ℝ _ _ h in
+    let (above, below) = In-fraction (whole x) (whole_nonneg ℝ x) small in
+    near (half_sine (pos x)) (sin r) (sin (radians x)) (partial wave 13 r) (divided 13 r)
+      (total added (Nat.◌*◌ quarter x) denominator 13) (total taken (Nat.◌*◌ quarter x) denominator 13) 13
+      (Nat.◌*◌ quarter x) (partial-whole wave added taken signs r _ denominator (fraction-is x) 13)
+      (sin_remainder 13 r r (≤±_self r above) (past r below).0)
+      (divided-whole r _ denominator (fraction-is x) 13) (sine_table x h)
+      (sin_lipschitz _ _ _ (near-fraction π (whole x) quarter_turn (whole_nonneg ℝ x) small))
+
+-- And so is the cosine.
+pub cosine_error : (x : ℕ) → x ≤ℕ 8192 → whole 65536 * cos (radians x) - real (half_cosine (pos x)) ≤± ½
+cosine_error x h =
+    let r = fraction x in
+    let small = whole_mono ℝ _ _ h in
+    let (above, below) = In-fraction (whole x) (whole_nonneg ℝ x) small in
+    near (half_cosine (pos x)) (cos r) (cos (radians x)) (partial (next wave) 14 r) (divided 14 r)
+      (total c-added (Nat.◌*◌ quarter x) denominator 14) (total c-taken (Nat.◌*◌ quarter x) denominator 14) 14
+      (Nat.◌*◌ quarter x)
+      (partial-whole (next wave) c-added c-taken next_signs r _ denominator (fraction-is x) 14)
+      (cos_remainder 14 r r (≤±_self r above) (past r below).1)
+      (divided-whole r _ denominator (fraction-is x) 14) (cosine_table x h)
+      (cos_lipschitz _ _ _ (near-fraction π (whole x) quarter_turn (whole_nonneg ℝ x) small))

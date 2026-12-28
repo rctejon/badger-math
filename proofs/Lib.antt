@@ -5,3 +5,6 @@ pub mod Matrix
 pub mod Vector
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub mod AngleError
+pub mod AngleTable
