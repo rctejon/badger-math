@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Angle ⦃this_target : ThisTarget⦄ where
+
+from Rattle.badger_math.crate.given use angle-closest_step-given
+from Rattle.badger_math.specs use side
+from RattleGenerated.Prelude use pos, ◌-ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from RattleIntegers.Integer use magnitude
+
+-- The point is between the directions `low` and `high`, and the gap shrinks.
+abbrev pub angle-closest_step {𝓁} : angle-closest_step-given {𝓁, _}
+angle-closest_step = record {
+    loop-high = λ now.
+        (pos 0 ≤ℤ now.low) × (now.low <ℤ now.high) × (now.high ≤ℤ pos 8192)
+        × (pos 0 ≤ℤ side now.along now.across now.low) × (side now.along now.across now.high ≤ℤ pos 0);
+    loop-high-measure = λ now. magnitude (now.high -ℤ now.low);
+}

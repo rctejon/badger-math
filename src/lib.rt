@@ -10,5 +10,5 @@
 pub mod angle;
 pub mod fx;
 
-pub use angle::{Angle, cos, sin, sin_cos};
+pub use angle::{Angle, atan2, cos, sin, sin_cos};
 pub use fx::{Fx, Wide};
