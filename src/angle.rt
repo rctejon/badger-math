@@ -153,7 +153,7 @@ fn closest_step(along: i64, across: i64) -> i64
 }
 
 /// The angle of the point (`x`, `y`), from the x axis toward the y axis. It is zero for the point (0, 0).
-/// The largest error measured is 0.6 steps, where 0.5 is the least possible.
+/// The largest error in our test is 0.59 steps, and 0.5 is the best possible.
 pub fn atan2(y: Fx, x: Fx) -> Angle
     ensures zero { x ≡ pos 0 → y ≡ pos 0 → result ≡ 0 }
 {
