@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd); crate=$(cd "$here/../.." && pwd)
 math=badger_math${1:-}; test=${math}_trig; ws=${WS:-/opt/badger/ws}
 for pair in "$crate:$math" "$here:$test"; do
   to=$ws/${pair#*:}; mkdir -p "$to"
-  rsync -a --delete --include='/BUILD.bazel' --include='/src/***' --include='/specs/***' --include='/proofs/***' --exclude='*' "${pair%%:*}/" "$to/"
+  rsync -a --delete --include='/BUILD.bazel' --include='/src/***' --include='/specs/***' --include='/proofs/***' --include='/lemmas/***' --exclude='*' "${pair%%:*}/" "$to/"
   [ "$math" = badger_math ] || grep -rlZ badger_math "$to" | xargs -0 -r sed -i "s/badger_math/$math/g"
 done
 cd "${RATTLE_DIR:-/opt/badger/rattle/rattle}"

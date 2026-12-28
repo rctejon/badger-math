@@ -41,8 +41,9 @@ def edit(crate, overlay):
         copy = overlay / name
         copy.mkdir()
         shutil.copy(crate / "BUILD.bazel", copy)
-        for folder in ("src", "specs", "proofs"):
-            shutil.copytree(crate / folder, copy / folder)
+        for folder in ("src", "specs", "proofs", "lemmas"):
+            if (crate / folder).is_dir():
+                shutil.copytree(crate / folder, copy / folder)
         if number:
             what, file, old, new, _, _ = CONTROLS[number - 1]
             path = copy / file
