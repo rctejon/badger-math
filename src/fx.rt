@@ -1,0 +1,146 @@
+//! The two number formats.
+
+use core::marker::Model;
+
+ghost { from RattleIntegers.Integer use floor_div };
+
+/// A Q16.16 number: `raw / 65536`, from -32768 to just under 32768.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Fx {
+    raw: i32,
+}
+
+impl Model for Fx {
+    ghost Value = { ℤ };
+    ghost Fx = { λ raw. raw };
+}
+
+/// A sum of products: `raw / 2^32`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Wide {
+    raw: i64,
+}
+
+impl Model for Wide {
+    ghost Value = { ℤ };
+    ghost Wide = { λ raw. raw };
+}
+
+/// The nearest number that an `i32` can hold.
+fn clamp(s: i64) -> i32
+    ensures { result ≡ specs.clamp s }
+{
+    if s > i32::MAX as i64 {
+        i32::MAX
+    } else if s < i32::MIN as i64 {
+        i32::MIN
+    } else {
+        s as i32
+    }
+}
+
+impl Fx {
+    pub const ZERO: Fx = Fx { raw: 0 };
+    pub const ONE: Fx = Fx { raw: 65_536 };
+    pub const MAX: Fx = Fx { raw: i32::MAX };
+    pub const MIN: Fx = Fx { raw: i32::MIN };
+
+    /// The number `raw / 65536`.
+    pub const fn from_raw(raw: i32) -> Fx
+        ensures { result ≡ raw }
+    {
+        Fx { raw }
+    }
+
+    /// A whole number of units. Exact.
+    pub const fn from_int(units: i16) -> Fx
+        ensures { result ≡ units *ℤ pos 65536 }
+    {
+        Fx { raw: units as i32 * 65_536 }
+    }
+
+    pub const fn raw(self) -> i32
+        ensures { result ≡ self }
+    {
+        self.raw
+    }
+
+    /// Exact if it fits, else the nearest end of the range.
+    pub fn add(self, other: Fx) -> Fx
+        ensures { result ≡ specs.clamp (self +ℤ other) }
+    {
+        Fx { raw: clamp(self.raw as i64 + other.raw as i64) }
+    }
+
+    /// Exact if it fits, else the nearest end of the range.
+    pub fn sub(self, other: Fx) -> Fx
+        ensures { result ≡ specs.clamp (self -ℤ other) }
+    {
+        Fx { raw: clamp(self.raw as i64 - other.raw as i64) }
+    }
+
+    /// Exact, except that `-MIN` is `MAX`.
+    pub fn neg(self) -> Fx
+        ensures { result ≡ specs.clamp (pos 0 -ℤ self) }
+    {
+        Fx { raw: clamp(0 - self.raw as i64) }
+    }
+
+    /// The product rounded down if it fits, else the nearest end of the range.
+    pub fn mul(self, other: Fx) -> Fx
+        ensures { result ≡ specs.clamp (specs.product self other) }
+    {
+        Fx { raw: clamp((self.raw as i64 * other.raw as i64) >> 16) }
+    }
+
+    /// The quotient rounded down if it fits, else the nearest end of the range. `None` if `other` is zero.
+    pub fn div(self, other: Fx) -> Option<Fx>
+        ensures zero { other ≡ pos 0 → result ≡ None }
+        ensures quotient { ¬ (other ≡ pos 0) → result ≡ Some (specs.clamp (specs.quotient self other)) }
+    {
+        if other.raw == 0 {
+            return None;
+        }
+        let top = self.raw as i64 * 65_536;
+        let bottom = other.raw as i64;
+        let q = if bottom < 0 { (-top).div_euclid(-bottom) } else { top.div_euclid(bottom) };
+        Some(Fx { raw: clamp(q) })
+    }
+
+    /// The exact product.
+    pub fn wide_mul(self, other: Fx) -> Wide
+        ensures { result ≡ self *ℤ other }
+    {
+        Wide { raw: self.raw as i64 * other.raw as i64 }
+    }
+
+    /// The same number as a `Wide`. Exact.
+    pub fn widen(self) -> Wide
+        ensures { result ≡ self *ℤ pos 65536 }
+    {
+        Wide { raw: self.raw as i64 * 65_536 }
+    }
+}
+
+impl Wide {
+    pub const ZERO: Wide = Wide { raw: 0 };
+
+    pub const fn from_raw(raw: i64) -> Wide
+        ensures { result ≡ raw }
+    {
+        Wide { raw }
+    }
+
+    pub const fn raw(self) -> i64
+        ensures { result ≡ self }
+    {
+        self.raw
+    }
+
+    /// The nearest `Fx` below, or the nearest end of the range.
+    pub fn narrow(self) -> Fx
+        ensures { result ≡ specs.clamp (floor_div self 65536) }
+    {
+        Fx { raw: clamp(self.raw >> 16) }
+    }
+}

@@ -1,4 +1,7 @@
-from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌
+from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌, ◌<ℤ◌, ℕ, cond
+from RattleIntegers.Integer use floor_div, ltb_ℤ, neg_ℤ, magnitude
+
+-- Clauses see a number by its raw integer: an `Fx` is raw / 65536, a `Wide` is raw / 2^32.
 
 -- The ends of an i32's range, 2^31 - 1 and -2^31.
 abbrev pub max32 : ℤ
@@ -6,3 +9,25 @@ max32 = pos 65536 *ℤ pos 32768 -ℤ pos 1
 
 abbrev pub min32 : ℤ
 min32 = pos 0 -ℤ pos 65536 *ℤ pos 32768
+
+-- The nearest number that an i32 can hold.
+abbrev pub clamp : ℤ → ℤ
+clamp s = cond (ltb_ℤ s min32) min32 (cond (ltb_ℤ max32 s) max32 s)
+
+-- The exact product of two Fx is a * b / 2^32. This is it in steps of 1/65536, rounded down.
+abbrev pub product : ℤ → ℤ → ℤ
+product a b = floor_div (a *ℤ b) 65536
+
+-- a / b in steps of 1/65536, rounded down, for a b other than 0.
+abbrev pub quotient : ℤ → ℤ → ℤ
+quotient a b = cond (ltb_ℤ b (pos 0))
+    (floor_div (neg_ℤ a *ℤ pos 65536) (magnitude b))
+    (floor_div (a *ℤ pos 65536) (magnitude b))
+
+-- At most `limit` from zero.
+abbrev pub Within : ℤ → ℤ → Type 0
+Within limit a = (neg_ℤ limit ≤ℤ a) × (a ≤ℤ limit)
+
+-- 2^30, which is 16,384 units: the bound that keeps every sum of products inside 64 bits.
+abbrev pub unit_bound : ℤ
+unit_bound = pos 32768 *ℤ pos 32768

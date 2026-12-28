@@ -1,20 +1,12 @@
-//! Fixed-point math for Badger Engine. A Q16.16 number is an `i32` with 16 fraction bits.
+//! Fixed-point math for Badger Engine: every machine computes the same bits.
+//!
+//! An `Fx` is a Q16.16 number, an `i32` that counts steps of 1/65536. A `Wide` holds a sum of products of
+//! two `Fx` in an `i64`, in steps of 1/2^32, so a dot product rounds once. Rounding is always down.
+//! In contracts, a number stands for its raw integer.
 
 #![targets("x86_64-linux")]
+#![total]
 
-/// Adds two Q16.16 numbers. A sum outside the range becomes the nearest end of it.
-#[total]
-pub fn add_sat(a: i32, b: i32) -> i32
-    ensures low { a +ℤ b <ℤ specs.min32 → result ≡ specs.min32 }
-    ensures high { specs.max32 <ℤ a +ℤ b → result ≡ specs.max32 }
-    ensures exact { ¬ (a +ℤ b <ℤ specs.min32) → ¬ (specs.max32 <ℤ a +ℤ b) → result ≡ a +ℤ b }
-{
-    let s = (a as i64) + (b as i64);
-    if s > i32::MAX as i64 {
-        i32::MAX
-    } else if s < i32::MIN as i64 {
-        i32::MIN
-    } else {
-        s as i32
-    }
-}
+pub mod fx;
+
+pub use fx::{Fx, Wide};
