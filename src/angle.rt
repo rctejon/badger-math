@@ -1,0 +1,119 @@
+//! Angles as whole numbers, and their sine and cosine.
+
+use core::marker::Model;
+
+use crate::fx::Fx;
+
+/// An angle in steps of 1/65536 turn, so 16384 is 90 degrees. It wraps around after a full turn.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Angle(u16);
+
+impl Model for Angle {
+    ghost Value = { ℕ };
+    ghost Angle = { λ steps. steps };
+}
+
+impl Angle {
+    pub const ZERO: Angle = Angle(0);
+    /// 90 degrees.
+    pub const QUARTER: Angle = Angle(16_384);
+    /// 180 degrees.
+    pub const HALF: Angle = Angle(32_768);
+
+    pub const fn from_raw(steps: u16) -> Angle
+        ensures { result ≡ steps }
+    {
+        Angle(steps)
+    }
+
+    pub const fn raw(self) -> u16
+        ensures { result ≡ self }
+    {
+        self.0
+    }
+
+    /// The sum, less a full turn if it reaches one.
+    pub fn add(self, other: Angle) -> Angle
+        ensures { result ≡ (self + other) % 65536 }
+    {
+        Angle(self.0.wrapping_add(other.0))
+    }
+
+    /// The difference, plus a full turn if it would be negative.
+    pub fn sub(self, other: Angle) -> Angle
+        ensures { result ≡ (self + (65536 - other)) % 65536 }
+    {
+        Angle(self.0.wrapping_sub(other.0))
+    }
+}
+
+/// One step of a polynomial in the square `w` of an angle, both scaled by 2^28.
+fn step(s: i64, w: i64, k: i64) -> i64
+    requires { specs.IsSquare w × specs.Within specs.coefficient_bound s × specs.Within specs.coefficient_bound k }
+    ensures { result ≡ specs.step s w k }
+{
+    ((s * w) >> 28) + k
+}
+
+/// The sine of `x`, from 0 to 45 degrees. `w` is the square of `x`.
+fn half_sine(x: i64, w: i64) -> i64
+    requires { specs.UpTo45 x × (w ≡ x *ℤ x) }
+    ensures value { result ≡ specs.half_sine x }
+    ensures range { pos 0 ≤ℤ result × (result ≤ℤ pos 65536) }
+{
+    let s = step(-4_941_157, w, 85_554_570);
+    let s = step(s, w, -693_597_623);
+    let s = step(s, w, 1_686_629_691);
+    prove! { pos 0 ≤ℤ s × (s ≤ℤ pos 1_686_629_691) };
+    prove! { pos 0 ≤ℤ s *ℤ x × (s *ℤ x ≤ℤ pos 1_686_629_691 *ℤ pos 8192) };
+    (s * x + 134_217_728) >> 28
+}
+
+/// The cosine of `x`, from 0 to 45 degrees. `w` is the square of `x`.
+fn half_cosine(x: i64, w: i64) -> i64
+    requires { specs.UpTo45 x × (w ≡ x *ℤ x) }
+    ensures value { result ≡ specs.half_cosine x }
+    ensures range { pos 0 ≤ℤ result × (result ≤ℤ pos 65536) }
+{
+    let c = step(970_267, w, -22_398_331);
+    let c = step(c, w, 272_375_234);
+    let c = step(c, w, -1_324_675_869);
+    let c = step(c, w, 1_073_741_824);
+    (c + 8_192) >> 14
+}
+
+/// The sine and the cosine of `a`. Each is the nearest number that an `Fx` can hold, as a test of all angles shows.
+pub fn sin_cos(a: Angle) -> (Fx, Fx)
+    ensures { specs.Within (pos 65536) result.0 × specs.Within (pos 65536) result.1 }
+{
+    let quarter = a.0 / 16_384;
+    let r = (a.0 % 16_384) as i64;
+    // Past 45 degrees, measure from the quarter's far end, where sine and cosine trade places.
+    let swap = r > 8_192;
+    let x = if swap { 16_384 - r } else { r };
+    let w = x * x;
+    let near = half_sine(x, w) as i32;
+    let far = half_cosine(x, w) as i32;
+    let (s, c) = if swap { (far, near) } else { (near, far) };
+    let (s, c) = match quarter {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    };
+    (Fx::from_raw(s), Fx::from_raw(c))
+}
+
+/// The sine of `a`.
+pub fn sin(a: Angle) -> Fx
+    ensures { specs.Within (pos 65536) result }
+{
+    sin_cos(a).0
+}
+
+/// The cosine of `a`.
+pub fn cos(a: Angle) -> Fx
+    ensures { specs.Within (pos 65536) result }
+{
+    sin_cos(a).1
+}

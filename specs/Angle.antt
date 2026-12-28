@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Integer use floor_div
+
+-- An angle is a whole number of steps of 1/65536 turn. Sines are in steps of 1/65536, like an `Fx`.
+
+-- 0 to 45 degrees.
+abbrev pub UpTo45 : ℤ → Type 0
+UpTo45 x = (pos 0 ≤ℤ x) × (x ≤ℤ pos 8192)
+
+-- The square of such an angle, up to 2^26.
+abbrev pub IsSquare : ℤ → Type 0
+IsSquare w = (pos 0 ≤ℤ w) × (w ≤ℤ pos 8192 *ℤ pos 8192)
+
+-- 2^31: every factor of every product fits in 32 bits.
+abbrev pub coefficient_bound : ℤ
+coefficient_bound = pos 65536 *ℤ pos 32768
+
+-- s * w / 2^28 + k, rounded down.
+abbrev pub step : ℤ → ℤ → ℤ → ℤ
+step s w k = floor_div (s *ℤ w) 268_435_456 +ℤ k
+
+-- The sine's polynomial before its last rounding. It is scaled by 2^30, for an angle x / 2^14 quarter turns.
+abbrev pub sine_factor : ℤ → ℤ
+sine_factor w =
+    step (step (step (pos 0 -ℤ pos 4_941_157) w (pos 85_554_570)) w (pos 0 -ℤ pos 693_597_623)) w (pos 1_686_629_691)
+
+abbrev pub half_sine : ℤ → ℤ
+half_sine x = floor_div (sine_factor (x *ℤ x) *ℤ x +ℤ pos 8192 *ℤ pos 16384) 268_435_456
+
+-- The same for the cosine.
+abbrev pub cosine_factor : ℤ → ℤ
+cosine_factor w =
+    step (step (step (step (pos 970_267) w (pos 0 -ℤ pos 22_398_331)) w (pos 272_375_234)) w
+        (pos 0 -ℤ pos 1_324_675_869)) w (pos 32768 *ℤ pos 32768)
+
+abbrev pub half_cosine : ℤ → ℤ
+half_cosine x = floor_div (cosine_factor (x *ℤ x) +ℤ pos 8192) 16384

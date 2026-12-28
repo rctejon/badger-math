@@ -7,6 +7,8 @@
 #![targets("x86_64-linux")]
 #![total]
 
+pub mod angle;
 pub mod fx;
 
+pub use angle::{Angle, cos, sin, sin_cos};
 pub use fx::{Fx, Wide};
