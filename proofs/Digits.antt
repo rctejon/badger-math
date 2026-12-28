@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Digits ⦃this_target : ThisTarget⦄ where
+
+-- A number times 65536 plus a rest divides back to the number.
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌
+from RattleIntegers.Integer use floor_div, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.core.specs.Lemmas.Numbers.Integers.Ring use *ℤ_assoc, *ℤ_comm, *ℤ-+ℤ, +ℤ-*ℤ
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+whole : (q p : ℤ) → q *ℤ pos 65536 ≤ℤ p → p <ℤ q *ℤ pos 65536 +ℤ pos 65536 → floor_div p 65536 ≡ q
+whole (pos q) (pos p) low high = grind integers
+whole (pos q) (negsuc p) low high = grind integers
+whole (negsuc q) (pos p) low high = grind integers
+whole (negsuc q) (negsuc p) low high = grind integers
+
+-- Factors change places.
+swapped : (a k d : ℤ) → (a *ℤ k) *ℤ d ≡ (a *ℤ d) *ℤ k
+swapped a k d = *ℤ_assoc a k d ∙ ap (a *ℤ◌) (*ℤ_comm k d) ∙ sym (*ℤ_assoc a d k)
+
+gathered : (a b c r : ℤ)
+    → a *ℤ pos 65536 *ℤ pos 65536 +ℤ b *ℤ pos 65536 +ℤ (c *ℤ pos 65536 +ℤ r)
+      ≡ (a *ℤ pos 65536 +ℤ b +ℤ c) *ℤ pos 65536 +ℤ r
+gathered a b c r = omega integers
+
+-- Long multiplication of two numbers of two digits each.
+parts : (vh vl dh dl : ℤ)
+    → (vh *ℤ pos 65536 +ℤ vl) *ℤ (dh *ℤ pos 65536 +ℤ dl)
+      ≡ (vh *ℤ dh *ℤ pos 65536 +ℤ vh *ℤ dl +ℤ vl *ℤ dh) *ℤ pos 65536 +ℤ vl *ℤ dl
+parts vh vl dh dl =
+    let k = pos 65536 in
+    let c = dh *ℤ k in
+    let right : (vh *ℤ k) *ℤ c ≡ vh *ℤ dh *ℤ k *ℤ k = swapped vh k c ∙ ap (λ a. a *ℤ k) (sym (*ℤ_assoc vh dh k)) in
+    let cross : vl *ℤ c ≡ vl *ℤ dh *ℤ k = sym (*ℤ_assoc vl dh k) in
+    +ℤ-*ℤ (vh *ℤ k) vl (c +ℤ dl)
+      ∙ (λ i. *ℤ-+ℤ (vh *ℤ k) c dl i +ℤ *ℤ-+ℤ vl c dl i)
+      ∙ (λ i. right i +ℤ swapped vh k dl i +ℤ (cross i +ℤ vl *ℤ dl))
+      ∙ gathered (vh *ℤ dh) (vh *ℤ dl) (vl *ℤ dh) (vl *ℤ dl)
+
+-- What `scaled` computes is the product: `rest` is what the last digit loses, `hi` and `lo` are the answer's two halves.
+pub scaled_is : (v vh vl dh dl part hi lo : ℤ)
+    → v ≡ vh *ℤ pos 65536 +ℤ vl
+    → part *ℤ pos 65536 ≤ℤ vl *ℤ dl → vl *ℤ dl <ℤ part *ℤ pos 65536 +ℤ pos 65536
+    → vh *ℤ dh *ℤ pos 65536 +ℤ vh *ℤ dl +ℤ (vl *ℤ dh +ℤ part) ≡ hi *ℤ pos 65536 +ℤ lo
+    → floor_div (v *ℤ (dh *ℤ pos 65536 +ℤ dl)) 65536 ≡ hi *ℤ pos 65536 +ℤ lo
+scaled_is v vh vl dh dl part hi lo is_v low high sum =
+    let all : v *ℤ (dh *ℤ pos 65536 +ℤ dl)
+          ≡ (vh *ℤ dh *ℤ pos 65536 +ℤ vh *ℤ dl +ℤ vl *ℤ dh) *ℤ pos 65536 +ℤ vl *ℤ dl
+        = ap (λ a. a *ℤ (dh *ℤ pos 65536 +ℤ dl)) is_v ∙ parts vh vl dh dl in
+    whole _ _ (omega only (integers, all, low, high, sum)) (omega only (integers, all, low, high, sum))
+
+pub short_is : (v vh vl dt part : ℤ)
+    → v ≡ vh *ℤ pos 65536 +ℤ vl
+    → part *ℤ pos 65536 ≤ℤ vl *ℤ dt → vl *ℤ dt <ℤ part *ℤ pos 65536 +ℤ pos 65536
+    → floor_div (v *ℤ dt) 65536 ≡ vh *ℤ dt +ℤ part
+short_is v vh vl dt part is_v low high =
+    let all : v *ℤ dt ≡ vh *ℤ dt *ℤ pos 65536 +ℤ vl *ℤ dt =
+        ap (λ a. a *ℤ dt) is_v ∙ +ℤ-*ℤ (vh *ℤ pos 65536) vl dt
+          ∙ ap (λ a. a +ℤ vl *ℤ dt) (swapped vh (pos 65536) dt) in
+    whole _ _ (omega only (integers, all, low, high)) (omega only (integers, all, low, high))

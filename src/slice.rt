@@ -1,0 +1,105 @@
+//! Loops over whole columns of numbers, written so that the compiler does eight numbers at a time.
+//!
+//! A vector unit holds eight `i32`, but only four `i64`. So the products here are taken in 16-bit digits, and no step
+//! needs 64 bits. The results are those of `Fx::mul` and `Fx::add`, bit for bit.
+
+use crate::fx::Fx;
+
+ghost { from Rattle.badger_math.specs.Slice use AllMoved, Short };
+
+/// `clamp(floor(v * dt / 65536))` in 32-bit steps only, so that eight fit a vector.
+/// It's long multiplication with 16-bit digits: v = vh * 65536 + vl and dt = dh * 65536 + dl.
+#[inline]
+fn scaled(v: i32, dh: i32, dl: i32) -> i32
+    requires { (pos 0 -ℤ pos 32768 ≤ℤ dh) × (dh ≤ℤ pos 32767) × (pos 0 ≤ℤ dl) × (dl ≤ℤ pos 65535) }
+    ensures { result ≡ specs.clamp (specs.product v (dh *ℤ pos 65536 +ℤ dl)) }
+{
+    let vh = v >> 16;
+    let vl = v - vh * 65_536;
+    prove! {
+        (pos 0 -ℤ pos 32768 ≤ℤ vh) × (vh ≤ℤ pos 32767) × (pos 0 ≤ℤ vl) × (vl ≤ℤ pos 65535)
+        × (pos 0 -ℤ pos 65535 *ℤ pos 32768 ≤ℤ vl *ℤ dh) × (vl *ℤ dh ≤ℤ pos 65535 *ℤ pos 32767)
+    };
+    let b = vh * dl;
+    let part = ((vl as u32 * dl as u32) >> 16) as i32;
+    prove! {
+        (pos 0 ≤ℤ part) × (part ≤ℤ pos 65534)
+        × (part *ℤ pos 65536 ≤ℤ vl *ℤ dl) × (vl *ℤ dl <ℤ part *ℤ pos 65536 +ℤ pos 65536)
+    };
+    let c = vl * dh + part;
+    let bh = b >> 16;
+    let ch = c >> 16;
+    let low = (b - bh * 65_536) + (c - ch * 65_536);
+    let carry = low >> 16;
+    prove! {
+        (pos 0 -ℤ pos 32768 *ℤ pos 32768 ≤ℤ vh *ℤ dh) × (vh *ℤ dh ≤ℤ pos 32768 *ℤ pos 32768)
+        × (pos 0 -ℤ pos 32768 ≤ℤ bh) × (bh ≤ℤ pos 32767) × (pos 0 -ℤ pos 32768 ≤ℤ ch) × (ch ≤ℤ pos 32767)
+        × (pos 0 ≤ℤ carry) × (carry ≤ℤ pos 1)
+    };
+    let hi = vh * dh + bh + ch + carry;
+    let lo = low - carry * 65_536;
+    prove! { (pos 0 ≤ℤ lo) × (lo ≤ℤ pos 65535) };
+    prove! { specs.product v (dh *ℤ pos 65536 +ℤ dl) ≡ hi *ℤ pos 65536 +ℤ lo };
+    if hi > 32_767 {
+        i32::MAX
+    } else if hi < -32_768 {
+        i32::MIN
+    } else {
+        hi * 65_536 + lo
+    }
+}
+
+/// `floor(v * dt / 65536)` for a dt from 0 to just under 1. It always fits, so there is nothing to clamp.
+#[inline]
+fn scaled_short(v: i32, dt: i32) -> i32
+    requires { (pos 0 ≤ℤ dt) × (dt ≤ℤ pos 65535) }
+    ensures { result ≡ specs.clamp (specs.product v dt) }
+{
+    let vh = v >> 16;
+    let vl = v - vh * 65_536;
+    prove! { (pos 0 -ℤ pos 32768 ≤ℤ vh) × (vh ≤ℤ pos 32767) × (pos 0 ≤ℤ vl) × (vl ≤ℤ pos 65535) };
+    let part = ((vl as u32 * dt as u32) >> 16) as i32;
+    prove! {
+        (pos 0 ≤ℤ part) × (part ≤ℤ pos 65534)
+        × (part *ℤ pos 65536 ≤ℤ vl *ℤ dt) × (vl *ℤ dt <ℤ part *ℤ pos 65536 +ℤ pos 65536)
+    };
+    let all = vh * dt;
+    prove! { (pos 0 -ℤ pos 32768 *ℤ pos 65535 ≤ℤ all) × (all ≤ℤ pos 32767 *ℤ pos 65535) };
+    prove! { specs.product v dt ≡ all +ℤ part };
+    all + part
+}
+
+/// `add_scaled` for a `dt` from 0 to just under 1.
+#[inline]
+fn add_short(pos: &mut [Fx], vel: &[Fx], dt: i32)
+    requires same { length pos.old ≡ length vel.now }
+    requires short { Short dt }
+    ensures { AllMoved dt vel.now pos.old pos.new }
+{
+    for i in 0..pos.len() {
+        pos[i] = Fx::from_raw(pos[i].raw().saturating_add(scaled_short(vel[i].raw(), dt)));
+    }
+}
+
+/// `add_scaled` for any `dt`.
+#[inline]
+fn add_long(pos: &mut [Fx], vel: &[Fx], dt: i32)
+    requires same { length pos.old ≡ length vel.now }
+    ensures { AllMoved dt vel.now pos.old pos.new }
+{
+    let dh = dt >> 16;
+    let dl = dt - dh * 65_536;
+    for i in 0..pos.len() {
+        pos[i] = Fx::from_raw(pos[i].raw().saturating_add(scaled(vel[i].raw(), dh, dl)));
+    }
+}
+
+/// `pos[i] = pos[i].add(vel[i].mul(dt))` for every `i`. A `dt` from 0 to just under 1 takes half the multiplications.
+#[inline]
+pub fn add_scaled(pos: &mut [Fx], vel: &[Fx], dt: Fx)
+    requires same { length pos.old ≡ length vel.now }
+    ensures { AllMoved dt vel.now pos.old pos.new }
+{
+    let dt = dt.raw();
+    if dt >= 0 && dt <= 65_535 { add_short(pos, vel, dt) } else { add_long(pos, vel, dt) }
+}

@@ -7,6 +7,7 @@ pub mod Angle
 pub from Angle use *
 pub mod Lemmas
 pub mod Matrix
+pub mod Slice
 pub mod Vector
 
 -- Clauses see a number by its raw integer: an `Fx` is raw / 65536, a `Wide` is raw / 2^32.

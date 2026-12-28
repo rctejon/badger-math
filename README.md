@@ -21,6 +21,8 @@ Early stage. Rattle checks a contract for every function here, with no goal left
   and with that bound no sum overflows.
 - **`Angle`, `sin`, `cos` and `atan2`**: whole-number angles, 65,536 to a turn. A test compares the sine and cosine of
   every angle with the nearest value that an `Fx` can hold.
+- **`slice::add_scaled`**: `pos = pos + vel * dt` over a whole column of numbers, eight at a time in the machine code,
+  with the same bits as `Fx::mul` and `Fx::add`.
 
 In the [build VM](https://github.com/rctejon/badger/tree/main/vm):
 

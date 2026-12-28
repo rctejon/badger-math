@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Slice ⦃this_target : ThisTarget⦄ where
+
+from Rattle.badger_math.crate.given use slice-add_long-given, slice-add_short-given
+from Rattle.badger_math.specs.Slice use Progress
+
+abbrev pub slice-add_short {𝓁} : slice-add_short-given {𝓁, _}
+slice-add_short = record { loop-i = λ now. Progress now.args.dt now.vel.now now.args.pos.old now.pos.old now.i; }
+
+abbrev pub slice-add_long {𝓁} : slice-add_long-given {𝓁, _}
+slice-add_long = record { loop-i = λ now. Progress now.args.dt now.vel.now now.args.pos.old now.pos.old now.i; }

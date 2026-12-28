@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use pos, ℕ, ℤ, ◌+ℤ◌, ◌≤ℤ◌
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.badger_math.specs use clamp, product
+from native.List use get_elem?, length
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- What `add_scaled` does to a column of numbers.
+
+-- One number after a step: add (p, mul (v, dt)), each held to the range.
+abbrev pub moved : (dt p v : ℤ) → ℤ
+moved dt p v = clamp (p +ℤ clamp (product v dt))
+
+-- Every number of `after` is the one of `before` at its place, moved one step.
+abbrev pub AllMoved : (dt : ℤ) (vel before after : List ℤ) → Type 0
+AllMoved dt vel before after =
+    (length after ≡ length before)
+    × ((i : _) (p v : ℤ) → get_elem? before i ≡ some p → get_elem? vel i ≡ some v
+       → get_elem? after i ≡ some (moved dt p v))
+
+-- Halfway through: the first `n` are moved, and the rest are as they were.
+abbrev pub Progress : (dt : ℤ) (vel before now : List ℤ) (n : ℕ) → Type 0
+Progress dt vel before now n =
+    ((k : ℕ) (p v : ℤ) → k < n → get_elem? before k ≡ some p → get_elem? vel k ≡ some v
+       → get_elem? now k ≡ some (moved dt p v))
+    × ((k : ℕ) → n ≤ k → get_elem? now k ≡ get_elem? before k)
+
+-- From 0 to just under 1.
+abbrev pub Short : ℤ → Type 0
+Short dt = (pos 0 ≤ℤ dt) × (dt ≤ℤ pos 65535)

@@ -6,6 +6,7 @@
 
 use std::process::ExitCode;
 
+use badger_math::slice::add_scaled;
 use badger_math::{cross, dot3, dot4, Fx, Mat4, Vec3, Vec4};
 
 ghost { from Rattle.badger_math.specs use Within, unit_bound };
@@ -266,6 +267,35 @@ fn check_builders() -> bool {
 }
 
 #[unconfined]
+/// A whole column at a time, of every length up to 40, with extremes in it.
+fn check_slices(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("add_scaled");
+    let ends = [i32::MIN, -65_536, -1, 0, 1, 65_535, 65_536, i32::MAX];
+    for round in 0..ROUNDS as usize {
+        let len = round % 41;
+        let dt = if round % 3 == 0 { Fx::from_raw(ends[round / 3 % 8]) } else { numbers.any() };
+        let mut before = Vec::new();
+        let mut speed = Vec::new();
+        for i in 0..len {
+            before.push(if i % 5 == 0 { Fx::from_raw(ends[(round + i) % 8]) } else { numbers.any() });
+            speed.push(if i % 7 == 0 { Fx::from_raw(ends[(round / 8 + i) % 8]) } else { numbers.any() });
+        }
+        let mut after = before.clone();
+        assert!(after.len() == speed.len());
+        add_scaled(&mut after, &speed, dt);
+        for i in 0..len {
+            let by = held((speed[i].raw() as i128 * dt.raw() as i128).div_euclid(65_536));
+            check.same(after[i].raw() as i128, held(before[i].raw() as i128 + by));
+        }
+    }
+    check.report()
+}
+
+/// The nearest `i32`.
+fn held(n: i128) -> i128 {
+    n.clamp(i32::MIN as i128, i32::MAX as i128)
+}
+
 fn main() -> ExitCode {
     let mut numbers = Numbers { state: 0x1234_5678_9abc_def1 };
     let mut good = check_dot(&mut numbers);
@@ -275,5 +305,6 @@ fn main() -> ExitCode {
     good &= check_mul(&mut numbers);
     good &= check_transform(&mut numbers);
     good &= check_builders();
+    good &= check_slices(&mut numbers);
     if good { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

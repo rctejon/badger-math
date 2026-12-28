@@ -12,6 +12,7 @@ pub mod fx;
 pub mod rng;
 pub mod root;
 pub mod matrix;
+pub mod slice;
 pub mod vector;
 
 pub use angle::{Angle, atan2, cos, sin, sin_cos};

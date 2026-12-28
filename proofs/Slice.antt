@@ -1,0 +1,64 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Slice ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.badger_math.crate.needs use
+    slice-add_long-loop-i-preserved-goal, slice-add_long-returns-goal, slice-add_short-loop-i-preserved-goal,
+    slice-add_short-returns-goal, slice-scaled-prove-5-goal, slice-scaled_short-prove-4-goal
+from Rattle.badger_math.crate.proofs.Digits use scaled_is, short_is
+from Rattle.badger_math.specs.Slice use AllMoved, Progress, moved
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+from RattleIntegers.Integer use ℤ
+from native.List use get_elem?, length, set
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub slice-scaled-prove-5 {𝓁} : slice-scaled-prove-5-goal {𝓁}
+slice-scaled-prove-5 known =
+    let (_, _, low, high) = known.prove-2 in
+    scaled_is known.args.v known.vh.result known.vl.result known.args.dh known.args.dl known.part.result
+      known.hi.result known.lo.result grind_qf low high grind_qf
+
+pub slice-scaled_short-prove-4 {𝓁} : slice-scaled_short-prove-4-goal {𝓁}
+slice-scaled_short-prove-4 known =
+    let (_, _, low, high) = known.prove-2 in
+    short_is known.args.v known.vh.result known.vl.result known.args.dt known.part.result grind_qf low high
+      ∙ grind_qf
+
+-- ---- Any loop that writes the moved number at i, and then goes to i + 1, moves them all.
+
+grows : {dt p v x : ℤ} {vel before now : List ℤ} {i next : ℕ}
+    → Progress dt vel before now i
+    → get_elem? now i ≡ some p → get_elem? vel i ≡ some v → x ≡ moved dt p v → next ≡ i + 1
+    → Progress dt vel before (set now i x) next
+grows {x} {now} {i} (done, rest) at_p at_v is_x is_next =
+    ( (λ k p' v' below at_p' at_v'. elim (same_or_not k i) [
+        | inl same ↦
+            let here = at_set_same now i x (at_bound now i at_p) in
+            grind only (same, here, at_p, at_p', at_v, at_v', rest i, is_x)
+        | inr other ↦ at_set_other now i k x other ∙ done k p' v' (omega only (below, is_next, other)) at_p' at_v'
+      ])
+    , λ k past. at_set_other now i k x (λ same. omega only (past, is_next, same)) ∙ rest k (omega only (past, is_next)))
+
+ends : {dt : ℤ} {vel before now after : List ℤ} {n : ℕ}
+    → Progress dt vel before now n → length before ≤ n → length after ≡ length before → after ≡ now
+    → AllMoved dt vel before after
+ends (done, _) all long is_now =
+    (long, λ i p v at_p at_v. ap (λ l. get_elem? l i) is_now
+      ∙ done i p v (omega only (at_bound _ i at_p, all)) at_p at_v)
+
+pub slice-add_short-loop-i-preserved {𝓁} : slice-add_short-loop-i-preserved-goal {𝓁}
+slice-add_short-loop-i-preserved known =
+    grows known.loop-i.invariant known.element-pos.is known.element-vel.is grind_qf grind_qf
+
+pub slice-add_short-returns {𝓁} : slice-add_short-returns-goal {𝓁}
+slice-add_short-returns known = ends known.loop-i.invariant grind_qf grind_qf known.end-pos
+
+pub slice-add_long-loop-i-preserved {𝓁} : slice-add_long-loop-i-preserved-goal {𝓁}
+slice-add_long-loop-i-preserved known =
+    grows known.loop-i.invariant known.element-pos.is known.element-vel.is grind_qf grind_qf
+
+pub slice-add_long-returns {𝓁} : slice-add_long-returns-goal {𝓁}
+slice-add_long-returns known = ends known.loop-i.invariant grind_qf grind_qf known.end-pos

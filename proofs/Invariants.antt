@@ -3,3 +3,6 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 pub mod Angle
 pub from Angle use *
+
+pub mod Slice
+pub from Slice use *
