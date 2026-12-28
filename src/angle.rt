@@ -82,7 +82,8 @@ fn half_cosine(x: i64, w: i64) -> i64
     (c + 8_192) >> 14
 }
 
-/// The sine and the cosine of `a`. Each is the nearest number that an `Fx` can hold, as a test of all angles shows.
+/// The sine and the cosine of `a`. Each is the nearest number that an `Fx` can hold: `tests/trig` checks every angle,
+/// and `proofs/AngleError.antt` proves it for the two polynomials, against the real sine and cosine.
 pub fn sin_cos(a: Angle) -> (Fx, Fx)
     ensures { specs.Within (pos 65536) result.0 × specs.Within (pos 65536) result.1 }
 {

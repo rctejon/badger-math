@@ -1,0 +1,104 @@
+-- The counting half of the proof in AngleError: at each of the 8,193 angles up to 45 degrees, the checker computes
+-- Taylor's polynomial and the crate's own result in whole numbers, and compares them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌, ◌<◌
+from Rattle.badger_math.specs use half_cosine, half_sine
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bool use leb
+from std.Bool use Bool, true, false
+from native.Decide use dec_lt
+from std.Path use refl, subst, ◌≡◌
+from native.Nat use pow-suc
+
+-- The signs 0, +, 0, -, 0, +, … of the sine's series: is term k added, and is it taken away?
+abbrev pub added : ℕ → ℕ
+added zero = 0
+added (suc zero) = 1
+added (suc (suc zero)) = 0
+added (suc (suc (suc zero))) = 0
+added (suc (suc (suc (suc k)))) = added k
+
+abbrev pub taken : ℕ → ℕ
+taken k = added (suc (suc k))
+
+-- n! * d ^ n
+abbrev pub scale : ℕ → ℕ → ℕ
+scale d zero = 1
+scale d (suc n) = suc n * d * scale d n
+
+-- The sum of the first n terms g k * (a / d) ^ k / k!, times `scale d n`.
+abbrev pub total : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+total g a d zero = 0
+total g a d (suc n) = suc n * d * (total g a d n + g n * a ^ n)
+
+-- A quarter turn in radians is between `quarter` / 2^40 and (`quarter` + 1) / 2^40.
+abbrev pub quarter : ℕ
+quarter = 1_727_108_826_178
+
+abbrev pub both : Bool → Bool → Bool
+both true b = b
+both false b = false
+
+-- With s = scale d n and u = 2 * a ^ n: (up - down ± u) / s is within 1/2 - 2^-24 of `value`, in steps of 1/65536.
+abbrev pub fits : (value up down s u : ℕ) → Bool
+fits value up down s u =
+    both (leb (2 ^ 40 * (up + u) + s) (2 ^ 24 * (value * s + 65536 * down) + 2 ^ 23 * s))
+        (leb (2 ^ 24 * (value * s + 65536 * (down + u)) + s) (2 ^ 40 * up + 2 ^ 23 * s))
+
+abbrev pub denominator : ℕ
+denominator = 2 ^ 54
+
+-- The value has to be at least zero, as it always is.
+abbrev pub fits_integer : (value : ℤ) → (up down s u : ℕ) → Bool
+fits_integer (pos v) = fits v
+fits_integer (negsuc _) = λ _ _ _ _. false
+
+abbrev pub sine_fits : ℕ → Bool
+sine_fits x =
+    let a = quarter * x in
+    fits_integer (half_sine (pos x)) (total added a denominator 13) (total taken a denominator 13)
+        (scale denominator 13) (2 * a ^ 13)
+
+-- The cosine's signs are the sine's, one place on.
+abbrev pub cosine_fits : ℕ → Bool
+cosine_fits x =
+    let a = quarter * x in
+    fits_integer (half_cosine (pos x)) (total (λ k. added (suc k)) a denominator 14)
+        (total (λ k. taken (suc k)) a denominator 14) (scale denominator 14) (2 * a ^ 14)
+
+-- Whether f holds at the 2 ^ k numbers from s on.
+abbrev pub all_from : (ℕ → Bool) → ℕ → ℕ → Bool
+all_from f zero s = f s
+all_from f (suc k) s = both (all_from f k s) (all_from f k (s + 2 ^ k))
+
+pub both-true : (a b : Bool) → both a b ≡ true → (a ≡ true) × (b ≡ true)
+both-true a b h = grind_qf
+
+pub all_from-holds : (f : ℕ → Bool) (k s : ℕ)
+    → all_from f k s ≡ true
+    → (n : ℕ) → s ≤ n → n < s + 2 ^ k → f n ≡ true
+all_from-holds f zero s h n lo hi = subst (λ m. f m ≡ true) {x = s} {y = n} omega h
+all_from-holds f (suc k) s h n lo hi =
+    let (left, right) = both-true _ _ h in
+    let split = pow-suc 2 k in
+    elim (dec_lt n (s + 2 ^ k))
+      [ yes below ↦ all_from-holds f k s left n lo below
+      | no above ↦ all_from-holds f k (s + 2 ^ k) right n omega omega ]
+
+sines : all_from sine_fits 13 0 ≡ true
+sines = refl
+
+cosines : all_from cosine_fits 13 0 ≡ true
+cosines = refl
+
+last : (sine_fits 8192 ≡ true) × (cosine_fits 8192 ≡ true)
+last = (refl, refl)
+
+pub sine_table : (x : ℕ) → x ≤ 8192 → sine_fits x ≡ true
+sine_table x h = elim (dec_lt x 8192)
+    [ yes below ↦ all_from-holds sine_fits 13 0 sines x omega below
+    | no above ↦ subst (λ m. sine_fits m ≡ true) {x = 8192} {y = x} omega last.0 ]
+
+pub cosine_table : (x : ℕ) → x ≤ 8192 → cosine_fits x ≡ true
+cosine_table x h = elim (dec_lt x 8192)
+    [ yes below ↦ all_from-holds cosine_fits 13 0 cosines x omega below
+    | no above ↦ subst (λ m. cosine_fits m ≡ true) {x = 8192} {y = x} omega last.1 ]
