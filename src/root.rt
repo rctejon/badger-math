@@ -1,0 +1,9 @@
+//! Square root of a whole number.
+
+/// The square root, rounded down. Exact: no larger whole number has a square of at most `n`.
+pub fn isqrt(n: u64) -> u32
+    ensures at_most { result * result ≤ n }
+    ensures next_is_over { n < (result + 1) * (result + 1) }
+{
+    n.isqrt() as u32
+}

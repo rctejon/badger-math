@@ -1,0 +1,38 @@
+//! Random numbers with no hidden state: the same seed, stream and count give the same number on every machine.
+
+/// SplitMix64 adds this odd number for each draw: 2^64 divided by the golden ratio.
+const STEP: u64 = 0x9e37_79b9_7f4a_7c15;
+
+/// SplitMix64's scrambler. Every step of it can be undone, so different inputs give different outputs, and 0 gives 0.
+fn mix(z: u64) -> u64
+    ensures { result ≡ specs.mix z }
+{
+    let a = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let b = (a ^ (a >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    b ^ (b >> 31)
+}
+
+/// Draw number `n` of a stream, counted from 0. Any draw costs the same, and they can be asked for in any order.
+///
+/// Stream 0 is the published SplitMix64 sequence of `seed`. Stream `s` is the sequence of the seed `seed + mix(s)`,
+/// and `mix(0)` is 0. So two streams of a seed start at different places. All of them walk the same circle of 2^64
+/// numbers, though, so two could overlap: for streams of a million draws, the chance is about 1 in 2^43 for each pair.
+pub fn draw(seed: u64, stream: u64, n: u64) -> u64
+    ensures { result ≡ specs.draw seed stream n }
+{
+    let start = seed.wrapping_add(mix(stream));
+    let count = n.wrapping_add(1);
+    mix(start.wrapping_add(count.wrapping_mul(STEP)))
+}
+
+/// Turns a draw `r` into a number from 0 to `n - 1`: `r / 2^64` of the way along, rounded down.
+///
+/// It is slightly biased unless `n` is a power of two. The 2^64 draws can't be shared out evenly, so some results
+/// have one draw more than others. That is a difference in probability of 1 in 2^64, at most.
+pub fn below(r: u64, n: u32) -> u32
+    requires { 0 < n }
+    ensures in_range { result < n }
+    ensures scaled { result ≡ r * n / 2 ^ 64 }
+{
+    ((r as u128 * n as u128) >> 64) as u32
+}

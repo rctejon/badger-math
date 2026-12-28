@@ -9,6 +9,10 @@
 
 pub mod angle;
 pub mod fx;
+pub mod rng;
+pub mod root;
 
 pub use angle::{Angle, cos, sin, sin_cos};
 pub use fx::{Fx, Wide};
+pub use rng::{below, draw};
+pub use root::isqrt;
