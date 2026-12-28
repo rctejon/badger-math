@@ -1,0 +1,279 @@
+//! Compares badger-math's vectors and matrices with the same sums done in another way in 128 bits: by index,
+//! with a division that rounds toward zero and is then corrected, and a square root found by bisection.
+//! One PASS or FAIL line for each check, with how many numbers it compared. The exit code is 0 if all pass.
+
+#![dialect(Rust)]
+
+use std::process::ExitCode;
+
+use badger_math::{cross, dot3, dot4, Fx, Mat4, Vec3, Vec4};
+
+ghost { from Rattle.badger_math.specs use Within, unit_bound };
+ghost { from Rattle.badger_math.specs.Matrix use MatWithin };
+ghost { from Rattle.badger_math.specs.Vector use Vec3Within, Vec4Within };
+
+const ROUNDS: u32 = 5000;
+const UNIT_BOUND: i32 = 1_073_741_824;
+
+/// Counts the cases of one check.
+struct Check {
+    name: &'static str,
+    cases: u32,
+    wrong: u32,
+}
+
+impl Check {
+    fn new(name: &'static str) -> Check {
+        Check { name, cases: 0, wrong: 0 }
+    }
+
+    fn same(&mut self, got: i128, expected: i128) {
+        self.cases += 1;
+        if got != expected {
+            self.wrong += 1;
+        }
+    }
+
+    /// Prints the line, and says whether all was right. A check with no cases fails.
+    fn report(self) -> bool {
+        let good = self.wrong == 0 && self.cases > 0;
+        let word = if good { "PASS" } else { "FAIL" };
+        println!("{word} {}: {} numbers, {} wrong", self.name, self.cases, self.wrong);
+        good
+    }
+}
+
+/// xorshift64.
+struct Numbers {
+    state: u64,
+}
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        self.state
+    }
+
+    /// Of every size up to the unit bound, which about one in 64 hits exactly.
+    fn part(&mut self) -> Fx
+        ensures { Within unit_bound result }
+    {
+        let shift = (self.next() >> 32) % 32;
+        let raw = ((self.next() >> 32) as i32) >> shift;
+        if raw > UNIT_BOUND {
+            Fx::from_raw(UNIT_BOUND)
+        } else if raw < -UNIT_BOUND {
+            Fx::from_raw(-UNIT_BOUND)
+        } else {
+            Fx::from_raw(raw)
+        }
+    }
+
+    /// Any number that an `Fx` can hold.
+    fn any(&mut self) -> Fx {
+        let shift = (self.next() >> 32) % 32;
+        Fx::from_raw(((self.next() >> 32) as i32) >> shift)
+    }
+
+    fn vec3(&mut self) -> Vec3
+        ensures { Vec3Within unit_bound result }
+    {
+        Vec3 { x: self.part(), y: self.part(), z: self.part() }
+    }
+
+    fn vec4(&mut self) -> Vec4
+        ensures { Vec4Within unit_bound result }
+    {
+        Vec4 { x: self.part(), y: self.part(), z: self.part(), w: self.part() }
+    }
+
+    fn matrix(&mut self) -> Mat4
+        ensures { MatWithin unit_bound result }
+    {
+        Mat4 { x: self.vec4(), y: self.vec4(), z: self.vec4(), w: self.vec4() }
+    }
+}
+
+fn list3(v: Vec3) -> [i128; 3] {
+    [v.x.raw() as i128, v.y.raw() as i128, v.z.raw() as i128]
+}
+
+fn list4(v: Vec4) -> [i128; 4] {
+    [v.x.raw() as i128, v.y.raw() as i128, v.z.raw() as i128, v.w.raw() as i128]
+}
+
+fn table(m: &Mat4) -> [[i128; 4]; 4] {
+    [list4(m.x), list4(m.y), list4(m.z), list4(m.w)]
+}
+
+fn floor(top: i128, bottom: i128) -> i128 {
+    let q = top / bottom;
+    if top % bottom != 0 && (top < 0) != (bottom < 0) { q - 1 } else { q }
+}
+
+fn clamped(n: i128) -> i128 {
+    n.min(i32::MAX as i128).max(i32::MIN as i128)
+}
+
+/// The largest `r` with r * r <= n, for an n below 2^64.
+fn root(n: i128) -> i128 {
+    let mut low: i128 = 0;
+    let mut high: i128 = 4_294_967_296;
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if middle * middle <= n { low = middle } else { high = middle }
+    }
+    low
+}
+
+fn check_dot(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("dot3 and dot4");
+    for _ in 0..ROUNDS {
+        let (a, b) = (numbers.vec3(), numbers.vec3());
+        let (la, lb) = (list3(a), list3(b));
+        let mut sum = 0;
+        for i in 0..3 {
+            sum += la[i] * lb[i];
+        }
+        check.same(dot3(a, b).raw() as i128, sum);
+        let (a, b) = (numbers.vec4(), numbers.vec4());
+        let (la, lb) = (list4(a), list4(b));
+        let mut sum = 0;
+        for i in 0..4 {
+            sum += la[i] * lb[i];
+        }
+        check.same(dot4(a, b).raw() as i128, sum);
+    }
+    check.report()
+}
+
+fn check_cross(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("cross");
+    for _ in 0..ROUNDS {
+        let (a, b) = (numbers.vec3(), numbers.vec3());
+        let (la, lb) = (list3(a), list3(b));
+        let got = list3(cross(a, b));
+        for i in 0..3 {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            check.same(got[i], clamped(floor(la[j] * lb[k] - la[k] * lb[j], 65_536)));
+        }
+    }
+    check.report()
+}
+
+fn check_length(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("length and normalize");
+    for _ in 0..ROUNDS {
+        let v = numbers.vec3();
+        let l = list3(v);
+        let r = root(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+        check.same(v.length().raw() as i128, r);
+        match v.normalize() {
+            None => check.same(r, 0),
+            Some(unit) => {
+                let got = list3(unit);
+                for i in 0..3 {
+                    check.same(got[i], floor(l[i] * 65_536, r));
+                }
+            }
+        }
+    }
+    let none = Vec3::ZERO.normalize().is_none();
+    check.same(none as i128, 1);
+    check.report()
+}
+
+fn check_parts(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("add, sub, neg and scale");
+    for _ in 0..ROUNDS {
+        let a = Vec3 { x: numbers.any(), y: numbers.any(), z: numbers.any() };
+        let b = Vec3 { x: numbers.any(), y: numbers.any(), z: numbers.any() };
+        let factor = numbers.any();
+        let (la, lb) = (list3(a), list3(b));
+        let (sum, difference) = (list3(a.add(b)), list3(a.sub(b)));
+        let (negated, scaled) = (list3(a.neg()), list3(a.scale(factor)));
+        for i in 0..3 {
+            check.same(sum[i], clamped(la[i] + lb[i]));
+            check.same(difference[i], clamped(la[i] - lb[i]));
+            check.same(negated[i], clamped(-la[i]));
+            check.same(scaled[i], clamped(floor(la[i] * factor.raw() as i128, 65_536)));
+        }
+    }
+    check.report()
+}
+
+fn check_mul(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("matrix mul");
+    for _ in 0..ROUNDS {
+        let (a, b) = (numbers.matrix(), numbers.matrix());
+        let (ta, tb) = (table(&a), table(&b));
+        let got = table(&a.mul(&b));
+        for i in 0..4 {
+            for j in 0..4 {
+                let mut sum = 0;
+                for k in 0..4 {
+                    sum += ta[i][k] * tb[k][j];
+                }
+                check.same(got[i][j], clamped(floor(sum, 65_536)));
+            }
+        }
+    }
+    check.report()
+}
+
+fn check_transform(numbers: &mut Numbers) -> bool {
+    let mut check = Check::new("transform");
+    for _ in 0..ROUNDS {
+        let (m, v) = (numbers.matrix(), numbers.vec4());
+        let (t, l) = (table(&m), list4(v));
+        let got = list4(m.transform(v));
+        for i in 0..4 {
+            let mut sum = 0;
+            for k in 0..4 {
+                sum += t[i][k] * l[k];
+            }
+            check.same(got[i], clamped(floor(sum, 65_536)));
+        }
+    }
+    check.report()
+}
+
+fn same_table(check: &mut Check, got: &Mat4, expected: [[i128; 4]; 4]) {
+    let got = table(got);
+    for i in 0..4 {
+        for j in 0..4 {
+            check.same(got[i][j], expected[i][j]);
+        }
+    }
+}
+
+/// Against tables written out by hand from SCENE.md, with the sine 3 and the cosine 5.
+fn check_builders() -> bool {
+    let mut check = Check::new("identity, translation, rotations and perspective");
+    let one = 65_536;
+    let (sin, cos) = (Fx::from_raw(3), Fx::from_raw(5));
+    same_table(&mut check, &Mat4::identity(), [[one, 0, 0, 0], [0, one, 0, 0], [0, 0, one, 0], [0, 0, 0, one]]);
+    let moved = Mat4::translation(Fx::from_raw(7), Fx::from_raw(-8), Fx::from_raw(9));
+    same_table(&mut check, &moved, [[one, 0, 0, 7], [0, one, 0, -8], [0, 0, one, 9], [0, 0, 0, one]]);
+    same_table(&mut check, &Mat4::rotation_x(sin, cos), [[one, 0, 0, 0], [0, 5, -3, 0], [0, 3, 5, 0], [0, 0, 0, one]]);
+    same_table(&mut check, &Mat4::rotation_y(sin, cos), [[5, 0, 3, 0], [0, one, 0, 0], [-3, 0, 5, 0], [0, 0, 0, one]]);
+    same_table(&mut check, &Mat4::rotation_z(sin, cos), [[5, -3, 0, 0], [3, 5, 0, 0], [0, 0, one, 0], [0, 0, 0, one]]);
+    let seen = Mat4::perspective(Fx::from_raw(111_411), 640, 360, Fx::from_raw(4_096), Fx::from_int(16));
+    same_table(&mut check, &seen, [[62_668, 0, 0, 0], [0, 111_411, 0, 0], [0, 0, -65_793, -4_112], [0, 0, -one, 0]]);
+    check.report()
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    let mut numbers = Numbers { state: 0x1234_5678_9abc_def1 };
+    let mut good = check_dot(&mut numbers);
+    good &= check_cross(&mut numbers);
+    good &= check_length(&mut numbers);
+    good &= check_parts(&mut numbers);
+    good &= check_mul(&mut numbers);
+    good &= check_transform(&mut numbers);
+    good &= check_builders();
+    if good { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
