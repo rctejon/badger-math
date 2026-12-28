@@ -1,0 +1,311 @@
+//! Compares badger-math with published values, and with the same sums done in another way in 128 bits.
+//! One PASS or FAIL line for each check, with how many cases it compared. The exit code is 0 if all pass.
+
+#![dialect(Rust)]
+
+use std::process::ExitCode;
+
+use badger_math::{below, draw, isqrt, Fx, Wide};
+
+// The first 50 outputs of the published SplitMix64 for this seed. They are from the tests of Rust's rand_xoshiro,
+// https://github.com/rust-random/rngs/blob/master/rand_xoshiro/src/splitmix64.rs (`fn reference`), which made them
+// with the author's own C program, https://prng.di.unimi.it/splitmix64.c. Written here in hexadecimal.
+const PUBLISHED_SEED: u64 = 0x1482_1d7f_a0a0_48bd;
+const PUBLISHED: [u64; 50] = [
+    0x1b8c_fae9_2bc8_29e2, 0x2958_83a2_0d7e_72f3, 0xbb82_3b1f_6575_a666, 0x75cc_a1d6_ff12_fb6b,
+    0xd222_424f_dbfb_2a67, 0xed37_2473_13d2_7ae7, 0xe373_4ceb_6a21_3c07, 0xb6df_3de5_ca76_9094,
+    0x9676_69b9_ee16_dbb4, 0xed3d_03f1_e062_a6b2, 0x2e4e_109e_9d86_90dc, 0x8650_a0c6_2e7b_9f80,
+    0x9a34_4a11_932e_236b, 0x6d63_4182_5fbd_b66a, 0x4f3b_4639_7517_114d, 0x6c3e_095e_daa0_384a,
+    0x4010_773b_ecb2_997e, 0x3afe_dc99_f48f_f807, 0x6cc1_c104_2391_f5fc, 0x4623_6d3f_ee50_0650,
+    0xb34a_8617_eb33_efc6, 0xe4ac_11d9_5768_e87d, 0x471e_79ae_fbe0_1665, 0xfb2e_88c0_e80c_67ea,
+    0x6986_1206_3970_f57e, 0x583e_1cdc_1307_87a7, 0x2a26_37e0_247b_6f9e, 0x2ca7_090e_be05_4c6d,
+    0x8a34_68d0_7187_bdf3, 0x52ca_cad5_cb40_bf92, 0xa68b_81d3_a416_f218, 0xb088_8958_fd85_650e,
+    0x0368_e33a_4bf8_7280, 0x73e6_0894_bf11_3e4c, 0xc78b_9899_b749_f3ea, 0x4e7c_2186_8133_85ea,
+    0x4c70_75a1_66e6_a2a5, 0x762c_102e_62ee_2ef7, 0x5742_baf6_7732_abfc, 0xcfa7_6b46_8d2b_c771,
+    0x3263_2d90_91c5_2c0c, 0x74e1_f7d6_a3d8_aa0e, 0x9278_5cd0_d2b3_e0a9, 0x96e0_c569_1cf9_2248,
+    0x782b_2f87_29ea_dba4, 0x82bb_6948_5b84_f816, 0x8f78_5d1f_4ba3_5c7c, 0xbb8e_3981_7d87_8d75,
+    0xcb1d_5913_6f5e_f3a1, 0xd5fd_c0ab_6774_ea8d,
+];
+
+/// Counts the cases of one check.
+struct Check {
+    name: &'static str,
+    cases: u32,
+    wrong: u32,
+}
+
+impl Check {
+    fn new(name: &'static str) -> Check {
+        Check { name, cases: 0, wrong: 0 }
+    }
+
+    fn same(&mut self, got: i128, expected: i128) {
+        self.cases += 1;
+        if got != expected {
+            self.wrong += 1;
+        }
+    }
+
+    /// Prints the line, and says whether all was right. A check with no cases fails.
+    fn report(self) -> bool {
+        let good = self.wrong == 0 && self.cases > 0;
+        let word = if good { "PASS" } else { "FAIL" };
+        println!("{word} {}: {} cases, {} wrong", self.name, self.cases, self.wrong);
+        good
+    }
+}
+
+/// The test's own source of numbers (xorshift64), so that it doesn't lean on the generator that it checks.
+struct Numbers {
+    state: u64,
+}
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        self.state
+    }
+
+    /// Of every size: the number of bits is random too.
+    fn any(&mut self) -> u64 {
+        let shift = (self.next() >> 32) % 64;
+        self.next() >> shift
+    }
+
+    fn any_i32(&mut self) -> i32 {
+        let shift = (self.next() >> 32) % 32;
+        ((self.next() >> 32) as i32) >> shift
+    }
+
+    fn any_i64(&mut self) -> i64 {
+        let shift = (self.next() >> 32) % 64;
+        (self.next() as i64) >> shift
+    }
+
+    /// Within 16,384 units of zero, where a sum of products is sure to fit.
+    fn in_bound(&mut self) -> i32 {
+        ((self.next() >> 33) as i32) - 1_073_741_824
+    }
+}
+
+// ---- The same sums, another way
+
+/// `top / bottom` rounded down. Rust's own division rounds toward zero.
+fn floor(top: i128, bottom: i128) -> i128 {
+    let q = top / bottom;
+    if top % bottom != 0 && (top < 0) != (bottom < 0) { q - 1 } else { q }
+}
+
+fn fit(x: i128) -> i128 {
+    x.max(-2_147_483_648).min(2_147_483_647)
+}
+
+/// SplitMix64 as published, with a state that each call changes.
+struct Published {
+    state: u64,
+}
+
+impl Published {
+    fn next(&mut self) -> u64 {
+        self.state = ((self.state as u128 + 0x9e37_79b9_7f4a_7c15) % (1 << 64)) as u64;
+        scramble(self.state)
+    }
+}
+
+fn scramble(z: u64) -> u64 {
+    let z = ((z ^ (z >> 30)) as u128 * 0xbf58_476d_1ce4_e5b9 % (1 << 64)) as u64;
+    let z = ((z ^ (z >> 27)) as u128 * 0x94d0_49bb_1331_11eb % (1 << 64)) as u64;
+    z ^ (z >> 31)
+}
+
+/// The square root by halving the range that it can be in.
+fn root(n: u64) -> u64 {
+    let (mut low, mut high) = (0u128, 1u128 << 32);
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if middle * middle <= n as u128 { low = middle } else { high = middle }
+    }
+    low as u64
+}
+
+// ---- Random numbers
+
+fn published_draws() -> bool {
+    let mut check = Check::new("draw, stream 0, against the published SplitMix64 values");
+    for n in 0..50 {
+        check.same(draw(PUBLISHED_SEED, 0, n as u64) as i128, PUBLISHED[n] as i128);
+    }
+    check.report()
+}
+
+fn streams() -> bool {
+    let mut check = Check::new("draw, any seed and stream, against a generator with a state");
+    let mut numbers = Numbers { state: 1 };
+    for case in 0..200 {
+        let seed = numbers.any();
+        let stream = if case % 4 == 0 { 0 } else { numbers.any() };
+        let mut published = Published { state: ((seed as u128 + scramble(stream) as u128) % (1 << 64)) as u64 };
+        for n in 0..100 {
+            check.same(draw(seed, stream, n) as i128, published.next() as i128);
+        }
+    }
+    check.report()
+}
+
+fn bounded() -> bool {
+    let mut check = Check::new("below, against long multiplication by halves");
+    let mut numbers = Numbers { state: 2 };
+    let edges = [0, 1, u64::MAX, u64::MAX - 1, 1 << 63, (1 << 63) - 1, 1 << 32, (1 << 32) - 1];
+    let limits = [1, 2, 3, 6, 10, 65_536, 1 << 31, u32::MAX - 1, u32::MAX];
+    for r in edges {
+        for n in limits {
+            one_below(&mut check, r, n);
+        }
+    }
+    for _ in 0..20_000 {
+        let r = numbers.next();
+        let n = numbers.any() as u32;
+        if n != 0 {
+            one_below(&mut check, r, n);
+        }
+    }
+    check.report()
+}
+
+fn one_below(check: &mut Check, r: u64, n: u32) {
+    if n == 0 {
+        return;
+    }
+    let low = (r % (1 << 32)) * n as u64;
+    let high = (r >> 32) * n as u64;
+    check.same(below(r, n) as i128, ((high + (low >> 32)) >> 32) as i128);
+}
+
+// ---- Square root
+
+fn roots_of_squares() -> bool {
+    let mut check = Check::new("isqrt at squares, one below and one above");
+    let mut numbers = Numbers { state: 3 };
+    for case in 0..20_000u64 {
+        // The first roots, the last ones, and random ones between.
+        let r = match case % 3 {
+            0 => case / 3 + 1,
+            1 => u32::MAX as u64 - case / 3,
+            _ => (numbers.next() >> 32) + 1,
+        };
+        let r = r.min(u32::MAX as u64);
+        check.same(isqrt(r * r) as i128, r as i128);
+        check.same(isqrt(r * r - 1) as i128, r as i128 - 1);
+        check.same(isqrt(r * r + 1) as i128, r as i128);
+    }
+    check.report()
+}
+
+fn roots() -> bool {
+    let mut check = Check::new("isqrt at both ends and at random, against halving");
+    let mut numbers = Numbers { state: 4 };
+    for n in 0..1_000 {
+        check.same(isqrt(n) as i128, root(n) as i128);
+        check.same(isqrt(u64::MAX - n) as i128, root(u64::MAX - n) as i128);
+    }
+    check.same(isqrt(u64::MAX) as i128, u32::MAX as i128);
+    for _ in 0..20_000 {
+        let n = numbers.any();
+        check.same(isqrt(n) as i128, root(n) as i128);
+    }
+    check.report()
+}
+
+// ---- Fixed point
+
+/// Every pair of these, and then random ones.
+const EDGES: [i32; 13] = [
+    i32::MIN, i32::MIN + 1, -65_537, -65_536, -65_535, -1, 0, 1, 65_535, 65_536, 65_537, i32::MAX - 1, i32::MAX,
+];
+
+fn pairs(seed: u64) -> Vec<(i32, i32)> {
+    let mut numbers = Numbers { state: seed };
+    let mut all = Vec::new();
+    for a in EDGES {
+        for b in EDGES {
+            all.push((a, b));
+        }
+    }
+    for _ in 0..20_000 {
+        all.push((numbers.any_i32(), numbers.any_i32()));
+    }
+    all
+}
+
+fn arithmetic() -> bool {
+    let mut add = Check::new("Fx add");
+    let mut sub = Check::new("Fx sub");
+    let mut mul = Check::new("Fx mul");
+    let mut div = Check::new("Fx div");
+    for (a, b) in pairs(5) {
+        let (x, y) = (Fx::from_raw(a), Fx::from_raw(b));
+        let (a, b) = (a as i128, b as i128);
+        add.same(x.add(y).raw() as i128, fit(a + b));
+        sub.same(x.sub(y).raw() as i128, fit(a - b));
+        mul.same(x.mul(y).raw() as i128, fit(floor(a * b, 65_536)));
+        match x.div(y) {
+            Some(q) => div.same(q.raw() as i128, if b == 0 { i128::MAX } else { fit(floor(a * 65_536, b)) }),
+            None => div.same(b, 0),
+        }
+    }
+    let results = [add.report(), sub.report(), mul.report(), div.report()];
+    results.iter().all(|good| *good)
+}
+
+fn narrowing() -> bool {
+    let mut check = Check::new("Wide narrow");
+    let mut numbers = Numbers { state: 6 };
+    for raw in [i64::MIN, i64::MIN + 1, -65_537, -65_536, -65_535, -1, 0, 1, 65_535, 65_536, i64::MAX - 1, i64::MAX] {
+        check.same(Wide::from_raw(raw).narrow().raw() as i128, fit(floor(raw as i128, 65_536)));
+    }
+    for _ in 0..20_000 {
+        let raw = numbers.any_i64();
+        check.same(Wide::from_raw(raw).narrow().raw() as i128, fit(floor(raw as i128, 65_536)));
+    }
+    check.report()
+}
+
+/// A dot product as it is meant to be done: exact products, one sum in 64 bits, and one rounding at the end.
+fn dots() -> bool {
+    let mut check = Check::new("sums of three wide products, exact and then narrowed");
+    let mut numbers = Numbers { state: 7 };
+    for case in 0..20_000 {
+        let mut sum = 0i64;
+        let mut exact = 0i128;
+        for _ in 0..3 {
+            // The first case is the largest sum that the unit bound allows. In half of the others the result fits an Fx.
+            let shift = case % 2 * 8;
+            let (a, b) = if case == 0 {
+                (-1_073_741_824, -1_073_741_824)
+            } else {
+                (numbers.in_bound() >> shift, numbers.in_bound() >> shift)
+            };
+            sum += Fx::from_raw(a).wide_mul(Fx::from_raw(b)).raw();
+            exact += a as i128 * b as i128;
+        }
+        check.same(sum as i128, exact);
+        check.same(Wide::from_raw(sum).narrow().raw() as i128, fit(floor(exact, 65_536)));
+    }
+    check.report()
+}
+
+fn main() -> ExitCode {
+    let results = [
+        published_draws(),
+        streams(),
+        bounded(),
+        roots_of_squares(),
+        roots(),
+        arithmetic(),
+        narrowing(),
+        dots(),
+    ];
+    if results.iter().all(|good| *good) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
