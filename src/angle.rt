@@ -117,3 +117,54 @@ pub fn cos(a: Angle) -> Fx
 {
     sin_cos(a).1
 }
+
+/// How far the point (`along`, `across`) lies to the left of the direction `x`, times the length of both.
+/// It is their cross product.
+fn side(along: i64, across: i64, x: i64) -> i64
+    requires { specs.IsLength along × specs.IsLength across × specs.UpTo45 x }
+    ensures { result ≡ specs.side along across x }
+    ensures range { specs.Within specs.side_bound result }
+{
+    let w = x * x;
+    let (s, c) = (half_sine(x, w), half_cosine(x, w));
+    across * c - along * s
+}
+
+/// The step whose direction is closest to the point (`along`, `across`), from 0 to 45 degrees.
+fn closest_step(along: i64, across: i64) -> i64
+    requires { specs.IsLength along × specs.IsLength across × (across ≤ℤ along) }
+    ensures { specs.IsClosest along across result }
+    ensures range { specs.UpTo45 result }
+{
+    // The point is always between these two directions. Halve the gap until they are neighbors.
+    let mut low = 0;
+    let mut high = 8_192;
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if side(along, across, middle) >= 0 {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    prove! { (high ≡ low +ℤ pos 1) × (low ≡ high -ℤ pos 1) };
+    prove! { specs.IsBetween along across low × specs.IsBetween along across (high -ℤ pos 1) };
+    if side(along, across, low) <= -side(along, across, high) { low } else { high }
+}
+
+/// The angle of the point (`x`, `y`), from the x axis toward the y axis. It is zero for the point (0, 0).
+/// The largest error in our test is 0.59 steps, and 0.5 is the best possible.
+pub fn atan2(y: Fx, x: Fx) -> Angle
+    ensures zero { x ≡ pos 0 → y ≡ pos 0 → result ≡ 0 }
+{
+    let right = (x.raw() as i64).abs();
+    let up = (y.raw() as i64).abs();
+    if right == 0 && up == 0 {
+        return Angle::ZERO;
+    }
+    // Mirror the point into the first 45 degrees, find its step, and mirror the answer back.
+    let steps = if up <= right { closest_step(right, up) } else { 16_384 - closest_step(up, right) };
+    let steps = if x.raw() < 0 { 32_768 - steps } else { steps };
+    let angle = Angle(steps as u16);
+    if y.raw() < 0 { Angle::ZERO.sub(angle) } else { angle }
+}

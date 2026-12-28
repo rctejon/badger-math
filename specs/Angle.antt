@@ -1,5 +1,6 @@
 from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌
-from RattleIntegers.Integer use floor_div
+from RattleIntegers.Integer use floor_div, neg_ℤ
+from std.Logic use ◌⊎◌
 
 -- An angle is a whole number of steps of 1/65536 turn. Sines are in steps of 1/65536, like an `Fx`.
 
@@ -35,3 +36,24 @@ cosine_factor w =
 
 abbrev pub half_cosine : ℤ → ℤ
 half_cosine x = floor_div (cosine_factor (x *ℤ x) +ℤ pos 8192) 16384
+
+-- A distance along an axis: the size of an `Fx`, up to 2^31.
+abbrev pub IsLength : ℤ → Type 0
+IsLength a = (pos 0 ≤ℤ a) × (a ≤ℤ coefficient_bound)
+
+-- Above zero if the point (along, across) is to the left of the direction x, and zero if it is right on it.
+abbrev pub side : ℤ → ℤ → ℤ → ℤ
+side along across x = across *ℤ half_cosine x -ℤ along *ℤ half_sine x
+
+abbrev pub side_bound : ℤ
+side_bound = coefficient_bound *ℤ pos 65536
+
+-- The point lies between the directions x and x + 1.
+abbrev pub IsBetween : ℤ → ℤ → ℤ → Type 0
+IsBetween along across x = (pos 0 ≤ℤ side along across x) × (side along across (x +ℤ pos 1) ≤ℤ pos 0)
+
+-- x is the end of such a gap that has the smaller cross product, so the direction that is nearer to the point.
+abbrev pub IsClosest : ℤ → ℤ → ℤ → Type 0
+IsClosest along across x =
+    (IsBetween along across x × (side along across x ≤ℤ neg_ℤ (side along across (x +ℤ pos 1))))
+    ⊎ (IsBetween along across (x -ℤ pos 1) × (neg_ℤ (side along across x) ≤ℤ side along across (x -ℤ pos 1)))
