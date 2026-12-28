@@ -1,0 +1,157 @@
+//! 4 x 4 matrices, stored row by row. They act on column vectors, so `a.mul(&b)` applies `b` first.
+
+use crate::fx::Fx;
+use crate::vector::{Vec4, dot4};
+
+ghost {
+    from Rattle.badger_math.specs.Matrix use
+        MatWithin, depth_slope, identity, mat_mul, mat_vec, perspective, rotation_x, rotation_y, rotation_z,
+        row_mul, translation
+};
+ghost { from Rattle.badger_math.specs.Vector use Vec4Within };
+ghost { from RattleIntegers.Integer use floor_div };
+
+/// Each field is the row that gives that part of a transformed vector.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Mat4 {
+    pub x: Vec4,
+    pub y: Vec4,
+    pub z: Vec4,
+    pub w: Vec4,
+}
+
+const LAST_ROW: Vec4 = Vec4 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ZERO, w: Fx::ONE };
+
+/// The nearest number that an `Fx` can hold.
+fn nearest(raw: i64) -> Fx
+    ensures { result ≡ specs.clamp raw }
+{
+    if raw > i32::MAX as i64 {
+        Fx::MAX
+    } else if raw < i32::MIN as i64 {
+        Fx::MIN
+    } else {
+        Fx::from_raw(raw as i32)
+    }
+}
+
+/// A row of `a` times the matrix `b`.
+fn row(a: Vec4, b: &Mat4) -> Vec4
+    requires bounded { Vec4Within specs.unit_bound a × MatWithin specs.unit_bound b.now }
+    ensures { result ≡ row_mul a b.now }
+{
+    Vec4 {
+        x: dot4(a, Vec4 { x: b.x.x, y: b.y.x, z: b.z.x, w: b.w.x }).narrow(),
+        y: dot4(a, Vec4 { x: b.x.y, y: b.y.y, z: b.z.y, w: b.w.y }).narrow(),
+        z: dot4(a, Vec4 { x: b.x.z, y: b.y.z, z: b.z.z, w: b.w.z }).narrow(),
+        w: dot4(a, Vec4 { x: b.x.w, y: b.y.w, z: b.z.w, w: b.w.w }).narrow(),
+    }
+}
+
+impl Mat4 {
+    pub const IDENTITY: Mat4 = Mat4 {
+        x: Vec4 { x: Fx::ONE, y: Fx::ZERO, z: Fx::ZERO, w: Fx::ZERO },
+        y: Vec4 { x: Fx::ZERO, y: Fx::ONE, z: Fx::ZERO, w: Fx::ZERO },
+        z: Vec4 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ONE, w: Fx::ZERO },
+        w: LAST_ROW,
+    };
+
+    pub const fn identity() -> Mat4
+        ensures { result ≡ identity }
+    {
+        Mat4::IDENTITY
+    }
+
+    /// Moves a point by `(x, y, z)`.
+    pub const fn translation(x: Fx, y: Fx, z: Fx) -> Mat4
+        ensures { result ≡ translation x y z }
+    {
+        Mat4 {
+            x: Vec4 { x: Fx::ONE, y: Fx::ZERO, z: Fx::ZERO, w: x },
+            y: Vec4 { x: Fx::ZERO, y: Fx::ONE, z: Fx::ZERO, w: y },
+            z: Vec4 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ONE, w: z },
+            w: LAST_ROW,
+        }
+    }
+
+    /// Turns about the x axis by the angle with this sine and cosine.
+    pub fn rotation_x(sin: Fx, cos: Fx) -> Mat4
+        ensures { result ≡ rotation_x sin cos }
+    {
+        Mat4 {
+            x: Vec4 { x: Fx::ONE, y: Fx::ZERO, z: Fx::ZERO, w: Fx::ZERO },
+            y: Vec4 { x: Fx::ZERO, y: cos, z: sin.neg(), w: Fx::ZERO },
+            z: Vec4 { x: Fx::ZERO, y: sin, z: cos, w: Fx::ZERO },
+            w: LAST_ROW,
+        }
+    }
+
+    /// Turns about the y axis by the angle with this sine and cosine.
+    pub fn rotation_y(sin: Fx, cos: Fx) -> Mat4
+        ensures { result ≡ rotation_y sin cos }
+    {
+        Mat4 {
+            x: Vec4 { x: cos, y: Fx::ZERO, z: sin, w: Fx::ZERO },
+            y: Vec4 { x: Fx::ZERO, y: Fx::ONE, z: Fx::ZERO, w: Fx::ZERO },
+            z: Vec4 { x: sin.neg(), y: Fx::ZERO, z: cos, w: Fx::ZERO },
+            w: LAST_ROW,
+        }
+    }
+
+    /// Turns about the z axis by the angle with this sine and cosine.
+    pub fn rotation_z(sin: Fx, cos: Fx) -> Mat4
+        ensures { result ≡ rotation_z sin cos }
+    {
+        Mat4 {
+            x: Vec4 { x: cos, y: sin.neg(), z: Fx::ZERO, w: Fx::ZERO },
+            y: Vec4 { x: sin, y: cos, z: Fx::ZERO, w: Fx::ZERO },
+            z: Vec4 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ONE, w: Fx::ZERO },
+            w: LAST_ROW,
+        }
+    }
+
+    /// Projects what the camera at the origin sees along -z. Depth runs from 0 at `near` to 1 at `far`.
+    /// `focal` is the distance to a screen that is two units high, and `width` and `height` are in pixels.
+    pub fn perspective(focal: Fx, width: u32, height: u32, near: Fx, far: Fx) -> Mat4
+        requires screen { 0 < width }
+        requires depths { pos 0 ≤ℤ near × near <ℤ far }
+        ensures { result ≡ perspective focal width height near far }
+    {
+        let across = nearest((focal.raw() as i64 * height as i64).div_euclid(width as i64));
+        prove! { across ≡ specs.clamp (floor_div (args.focal *ℤ pos args.height) args.width) };
+        let depth = Fx::from_raw(far.raw() - near.raw());
+        prove! { depth ≡ args.far -ℤ args.near × pos 0 <ℤ depth };
+        let a = match far.div(depth) {
+            Some(a) => a,
+            None => Fx::ZERO, // Never: `near` is below `far`.
+        };
+        prove! { a ≡ depth_slope args.near args.far };
+        Mat4 {
+            x: Vec4 { x: across, y: Fx::ZERO, z: Fx::ZERO, w: Fx::ZERO },
+            y: Vec4 { x: Fx::ZERO, y: focal, z: Fx::ZERO, w: Fx::ZERO },
+            z: Vec4 { x: Fx::ZERO, y: Fx::ZERO, z: a.neg(), w: near.mul(a).neg() },
+            w: Vec4 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ONE.neg(), w: Fx::ZERO },
+        }
+    }
+
+    /// The product: each entry is an exact sum of four products, rounded down once.
+    pub fn mul(&self, other: &Mat4) -> Mat4
+        requires bounded { MatWithin specs.unit_bound self.now × MatWithin specs.unit_bound other.now }
+        ensures { result ≡ mat_mul self.now other.now }
+    {
+        Mat4 { x: row(self.x, other), y: row(self.y, other), z: row(self.z, other), w: row(self.w, other) }
+    }
+
+    /// The matrix times a column vector: each part is an exact sum of four products, rounded down once.
+    pub fn transform(&self, v: Vec4) -> Vec4
+        requires bounded { MatWithin specs.unit_bound self.now × Vec4Within specs.unit_bound v }
+        ensures { result ≡ mat_vec self.now v }
+    {
+        Vec4 {
+            x: dot4(self.x, v).narrow(),
+            y: dot4(self.y, v).narrow(),
+            z: dot4(self.z, v).narrow(),
+            w: dot4(self.w, v).narrow(),
+        }
+    }
+}

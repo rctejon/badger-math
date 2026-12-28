@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The matrix chain of the playground's SCENE.md, proved for every sine and cosine.
+rattle_library(
+    name = "badger_math_chain",
+    deps = ["//badger_math"],
+)

@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Vector ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.badger_math.crate.needs use
+    vector-impl-Vec3-normalize-returns-clause-bounded-goal, vector-impl-Vec3-normalize-returns-clause-quotient-goal
+from Rattle.badger_math.specs use Within, clamp, quotient
+from Rattle.badger_math.specs.Vector use IsLength, Vec3, Vec3Within, divided, dot3
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleIntegers.Integer use magnitude, negsuc, pos, ℤ, ◌*ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Nat use div-le_of_le-mul, div-lt_iff_lt-mul, mul-le-mul, mul-le-mul_right
+from std.Path use ◌≡◌
+
+-- ---- A whole square root is unique.
+
+root_least : (r s n : ℕ) → r * r ≤ n → n < (s + 1) * (s + 1) → r ≤ s
+root_least r s n low high =
+    let past : s + 1 ≤ r → (s + 1) * (s + 1) ≤ r * r = λ it. mul-le-mul it it in
+    grind only (past, low, high)
+
+same_root : (v : Vec3) (r s : ℤ) → IsLength v r → IsLength v s → r ≡ s
+same_root v (pos r) (pos s) of_r of_s =
+    let n = magnitude (dot3 v v) in
+    let a = root_least r s n grind grind in
+    let b = root_least s r n grind grind in
+    grind
+same_root v (negsuc _) _ of_r _ = absurd grind
+same_root v (pos _) (negsuc _) _ of_s = absurd grind
+
+-- ---- A part of a vector is at most its length, so the quotient is at most 1.
+
+square_part : (v : Vec3) (r : ℕ) → IsLength v (pos r)
+    → (magnitude v.x ≤ r) × (magnitude v.y ≤ r) × (magnitude v.z ≤ r)
+square_part v r is_length =
+    let n = magnitude (dot3 v v) in
+    let below : n < (r + 1) * (r + 1) = grind in
+    let sum : n ≡ magnitude v.x * magnitude v.x + magnitude v.y * magnitude v.y + magnitude v.z * magnitude v.z = grind in
+    ( root_least (magnitude v.x) r n (omega only sum) below
+    , root_least (magnitude v.y) r n (omega only sum) below
+    , root_least (magnitude v.z) r n (omega only sum) below)
+
+quotient_within : (a : ℤ) (r : ℕ) → 0 < r → magnitude a ≤ r → Within (pos 65536) (clamp (quotient a (pos r)))
+quotient_within (pos a) r positive short =
+    let h : a * 65536 / r ≤ 65536 = div-le_of_le-mul r (mul-le-mul_right 65536 short) in grind auto
+quotient_within (negsuc a) r positive short =
+    let h : (a * 65536 + 65535) / r < 65536 = (div-lt_iff_lt-mul positive).1 grind in grind auto
+
+divided_within : (v : Vec3) (r : ℤ) → IsLength v r → ¬ (r ≡ pos 0) → Vec3Within (pos 65536) (divided v r)
+divided_within v (pos r) is_length nonzero =
+    let short = square_part v r is_length in
+    let positive : 0 < r = grind in
+    ( quotient_within v.x r positive short.0
+    , quotient_within v.y r positive short.1
+    , quotient_within v.z r positive short.2)
+divided_within v (negsuc _) is_length _ = absurd grind
+
+pub vector-impl-Vec3-normalize-returns-clause-bounded {𝓁} : vector-impl-Vec3-normalize-returns-clause-bounded-goal {𝓁}
+vector-impl-Vec3-normalize-returns-clause-bounded known v is_v =
+    let nonzero : ¬ (known.length-length.result ≡ pos 0) = λ it. absurd grind in
+    let short = divided_within known.args.self _ known.length-length.ensures.root nonzero in
+    grind
+
+pub vector-impl-Vec3-normalize-returns-clause-quotient {𝓁} : vector-impl-Vec3-normalize-returns-clause-quotient-goal {𝓁}
+vector-impl-Vec3-normalize-returns-clause-quotient known r is_length nonzero =
+    let same = same_root known.args.self r known.length-length.result is_length known.length-length.ensures.root in
+    grind auto

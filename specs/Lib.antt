@@ -1,6 +1,10 @@
 from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌, ◌<ℤ◌, ℕ, cond
 from RattleIntegers.Integer use floor_div, ltb_ℤ, neg_ℤ, magnitude
 
+pub mod Lemmas
+pub mod Matrix
+pub mod Vector
+
 -- Clauses see a number by its raw integer: an `Fx` is raw / 65536, a `Wide` is raw / 2^32.
 
 -- The ends of an i32's range, 2^31 - 1 and -2^31.

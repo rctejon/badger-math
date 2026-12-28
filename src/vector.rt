@@ -1,0 +1,138 @@
+//! Vectors of three and four numbers.
+
+use crate::fx::{Fx, Wide};
+
+ghost {
+    from Rattle.badger_math.specs.Vector use
+        CrossFits, Dot3Fits, Dot4Fits, IsLength, Vec3Within, Vec4Within, cross as exact_cross, dot3 as exact3, dot4 as exact4,
+        divided, vec3, vec4
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Vec3 {
+    pub x: Fx,
+    pub y: Fx,
+    pub z: Fx,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Vec4 {
+    pub x: Fx,
+    pub y: Fx,
+    pub z: Fx,
+    pub w: Fx,
+}
+
+/// The exact dot product. It isn't rounded until it is narrowed.
+pub fn dot3(a: Vec3, b: Vec3) -> Wide
+    requires bounded { Vec3Within specs.unit_bound a × Vec3Within specs.unit_bound b }
+    ensures { result ≡ exact3 a b }
+{
+    prove! { Dot3Fits a b };
+    Wide::from_raw(a.x.wide_mul(b.x).raw() + a.y.wide_mul(b.y).raw() + a.z.wide_mul(b.z).raw())
+}
+
+/// The exact dot product. It isn't rounded until it is narrowed.
+pub fn dot4(a: Vec4, b: Vec4) -> Wide
+    requires bounded { Vec4Within specs.unit_bound a × Vec4Within specs.unit_bound b }
+    ensures { result ≡ exact4 a b }
+{
+    prove! { Dot4Fits a b };
+    let low = a.x.wide_mul(b.x).raw() + a.y.wide_mul(b.y).raw();
+    let high = a.z.wide_mul(b.z).raw() + a.w.wide_mul(b.w).raw();
+    Wide::from_raw(low + high)
+}
+
+/// The cross product: each part is an exact difference of two products, rounded down once.
+pub fn cross(a: Vec3, b: Vec3) -> Vec3
+    requires bounded { Vec3Within specs.unit_bound a × Vec3Within specs.unit_bound b }
+    ensures { result ≡ exact_cross a b }
+{
+    prove! { CrossFits a b };
+    let x = a.y.wide_mul(b.z).raw() - a.z.wide_mul(b.y).raw();
+    let y = a.z.wide_mul(b.x).raw() - a.x.wide_mul(b.z).raw();
+    let z = a.x.wide_mul(b.y).raw() - a.y.wide_mul(b.x).raw();
+    Vec3 { x: Wide::from_raw(x).narrow(), y: Wide::from_raw(y).narrow(), z: Wide::from_raw(z).narrow() }
+}
+
+impl Vec3 {
+    pub const ZERO: Vec3 = Vec3 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ZERO };
+
+    pub const fn new(x: Fx, y: Fx, z: Fx) -> Vec3
+        ensures { result ≡ vec3 x y z }
+    {
+        Vec3 { x, y, z }
+    }
+
+    /// Each part is exact if it fits, else the nearest end of the range.
+    pub fn add(self, other: Vec3) -> Vec3
+        ensures {
+            result ≡ vec3 (specs.clamp (self.x +ℤ other.x)) (specs.clamp (self.y +ℤ other.y))
+                (specs.clamp (self.z +ℤ other.z))
+        }
+    {
+        Vec3 { x: self.x.add(other.x), y: self.y.add(other.y), z: self.z.add(other.z) }
+    }
+
+    /// Each part is exact if it fits, else the nearest end of the range.
+    pub fn sub(self, other: Vec3) -> Vec3
+        ensures {
+            result ≡ vec3 (specs.clamp (self.x -ℤ other.x)) (specs.clamp (self.y -ℤ other.y))
+                (specs.clamp (self.z -ℤ other.z))
+        }
+    {
+        Vec3 { x: self.x.sub(other.x), y: self.y.sub(other.y), z: self.z.sub(other.z) }
+    }
+
+    /// Each part is exact, except that `-MIN` is `MAX`.
+    pub fn neg(self) -> Vec3
+        ensures {
+            result ≡ vec3 (specs.clamp (pos 0 -ℤ self.x)) (specs.clamp (pos 0 -ℤ self.y))
+                (specs.clamp (pos 0 -ℤ self.z))
+        }
+    {
+        Vec3 { x: self.x.neg(), y: self.y.neg(), z: self.z.neg() }
+    }
+
+    /// Each part times `factor`, rounded down, or the nearest end of the range.
+    pub fn scale(self, factor: Fx) -> Vec3
+        ensures {
+            result ≡ vec3 (specs.clamp (specs.product self.x factor)) (specs.clamp (specs.product self.y factor))
+                (specs.clamp (specs.product self.z factor))
+        }
+    {
+        Vec3 { x: self.x.mul(factor), y: self.y.mul(factor), z: self.z.mul(factor) }
+    }
+
+    /// The length, rounded down.
+    pub fn length(self) -> Fx
+        requires bounded { Vec3Within specs.unit_bound self }
+        ensures root { IsLength self result }
+    {
+        prove! { Dot3Fits self self };
+        let square = dot3(self, self).raw() as u64;
+        let root = square.isqrt();
+        Fx::from_raw(root as i32)
+    }
+
+    /// The vector divided by its length, each part rounded down. `None` if the length is zero.
+    ///
+    /// The length is itself rounded down, so a vector shorter than about 1/64 of a unit loses accuracy.
+    pub fn normalize(self) -> Option<Vec3>
+        requires bounded { Vec3Within specs.unit_bound self }
+        ensures zero { result ≡ None → self ≡ vec3 (pos 0) (pos 0) (pos 0) }
+        ensures quotient { (r : ℤ) → IsLength self r → ¬ (r ≡ pos 0) → result ≡ Some (divided self r) }
+        ensures bounded { (v : _) → result ≡ Some v → Vec3Within (pos 65536) v }
+    {
+        let length = self.length();
+        Some(Vec3 { x: self.x.div(length)?, y: self.y.div(length)?, z: self.z.div(length)? })
+    }
+}
+
+impl Vec4 {
+    pub const fn new(x: Fx, y: Fx, z: Fx, w: Fx) -> Vec4
+        ensures { result ≡ vec4 x y z w }
+    {
+        Vec4 { x, y, z, w }
+    }
+}
