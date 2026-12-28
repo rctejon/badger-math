@@ -19,4 +19,4 @@ pub use fx::{Fx, Wide};
 pub use rng::{below, draw};
 pub use root::isqrt;
 pub use matrix::Mat4;
-pub use vector::{Vec3, Vec4, dot3, dot4};
+pub use vector::{Vec3, Vec4, cross, dot3, dot4};
