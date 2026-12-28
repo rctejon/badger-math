@@ -1,0 +1,105 @@
+from RattleGenerated.Prelude use pos, ℕ, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Integer use floor_div
+from Rattle.badger_math.specs use clamp, product, quotient
+from Rattle.badger_math.specs.Vector use Vec4, Vec4Within, dot4, narrowed, vec4
+from Rattle.badger_math.types use matrix-Mat4
+
+-- What contracts say of matrices. An entry is its raw integer, in steps of 1/65536.
+
+abbrev pub Mat4 : Type 0
+Mat4 = matrix-Mat4 ℤ
+
+abbrev pub mat4 : Vec4 → Vec4 → Vec4 → Vec4 → Mat4
+mat4 x y z w = record { x = x; y = y; z = z; w = w }
+
+-- Every entry is at most `limit` from zero.
+abbrev pub MatWithin : ℤ → Mat4 → Type 0
+MatWithin limit m =
+    Vec4Within limit m.x × Vec4Within limit m.y × Vec4Within limit m.z × Vec4Within limit m.w
+
+-- `n` units.
+abbrev pub units : ℕ → ℤ
+units n = pos n *ℤ pos 65536
+
+-- ---- Builders
+
+abbrev zero : ℤ
+zero = pos 0
+
+abbrev one : ℤ
+one = pos 65536
+
+abbrev negated : ℤ → ℤ
+negated a = clamp (pos 0 -ℤ a)
+
+abbrev pub identity : Mat4
+identity = mat4 (vec4 one zero zero zero) (vec4 zero one zero zero) (vec4 zero zero one zero) (vec4 zero zero zero one)
+
+abbrev pub translation : ℤ → ℤ → ℤ → Mat4
+translation x y z = mat4 (vec4 one zero zero x) (vec4 zero one zero y) (vec4 zero zero one z) (vec4 zero zero zero one)
+
+abbrev pub rotation_x : (sin cos : ℤ) → Mat4
+rotation_x sin cos = mat4
+    (vec4 one  zero zero          zero)
+    (vec4 zero cos  (negated sin) zero)
+    (vec4 zero sin  cos           zero)
+    (vec4 zero zero zero          one)
+
+abbrev pub rotation_y : (sin cos : ℤ) → Mat4
+rotation_y sin cos = mat4
+    (vec4 cos           zero sin  zero)
+    (vec4 zero          one  zero zero)
+    (vec4 (negated sin) zero cos  zero)
+    (vec4 zero          zero zero one)
+
+abbrev pub rotation_z : (sin cos : ℤ) → Mat4
+rotation_z sin cos = mat4
+    (vec4 cos  (negated sin) zero zero)
+    (vec4 sin  cos           zero zero)
+    (vec4 zero zero          one  zero)
+    (vec4 zero zero          zero one)
+
+-- far / (far - near), the slope of the depth.
+abbrev pub depth_slope : (near far : ℤ) → ℤ
+depth_slope near far = clamp (quotient far (far -ℤ near))
+
+abbrev pub perspective : (focal : ℤ) (width height : ℕ) (near far : ℤ) → Mat4
+perspective focal width height near far =
+    let a = depth_slope near far in
+    mat4
+      (vec4 (clamp (floor_div (focal *ℤ pos height) width)) zero zero zero)
+      (vec4 zero focal zero zero)
+      (vec4 zero zero (negated a) (negated (clamp (product near a))))
+      (vec4 zero zero (negated one) zero)
+
+-- ---- Products
+
+-- A row times a matrix.
+abbrev pub row_mul : Vec4 → Mat4 → Vec4
+row_mul r b = vec4
+    (narrowed (dot4 r (vec4 b.x.x b.y.x b.z.x b.w.x)))
+    (narrowed (dot4 r (vec4 b.x.y b.y.y b.z.y b.w.y)))
+    (narrowed (dot4 r (vec4 b.x.z b.y.z b.z.z b.w.z)))
+    (narrowed (dot4 r (vec4 b.x.w b.y.w b.z.w b.w.w)))
+
+abbrev pub mat_mul : Mat4 → Mat4 → Mat4
+mat_mul a b = mat4 (row_mul a.x b) (row_mul a.y b) (row_mul a.z b) (row_mul a.w b)
+
+-- A matrix times a column vector.
+abbrev pub mat_vec : Mat4 → Vec4 → Vec4
+mat_vec m v = vec4 (narrowed (dot4 m.x v)) (narrowed (dot4 m.y v)) (narrowed (dot4 m.z v)) (narrowed (dot4 m.w v))
+
+-- ---- Bounds, for a caller that has to show that its next product is allowed
+
+-- An entry of a product sums four products of at most `a_limit * b_limit`, and is that sum / 65536.
+-- So `limit` bounds it if 4 * a_limit * b_limit ≤ 65536 * limit.
+abbrev pub IsRoomy : (a_limit b_limit limit : ℤ) → Type 0
+IsRoomy a_limit b_limit limit = pos 4 *ℤ (a_limit *ℤ b_limit) ≤ℤ pos 65536 *ℤ limit
+
+-- If a's entries are within `a_limit` and b's within `b_limit`, then those of a * b are within `limit`.
+-- To use one of these, state it by `prove!`, with `with_bounds` as the crate's default tactic.
+pub record MulWithin (a_limit b_limit limit : ℤ) (a b : Mat4) : Type 0 where
+  pub entries : MatWithin limit (mat_mul a b)
+
+pub record TransformWithin (m_limit v_limit limit : ℤ) (m : Mat4) (v : Vec4) : Type 0 where
+  pub parts : Vec4Within limit (mat_vec m v)

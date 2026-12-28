@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use cond, pos, ℕ, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Integer use floor_div
+from Rattle.badger_math.specs use Within, clamp, quotient, unit_bound
+from Rattle.badger_math.types use vector-Vec3, vector-Vec4
+
+-- What contracts say of vectors. A part of a vector is its raw integer, in steps of 1/65536.
+
+-- A vector as clauses see it.
+abbrev pub Vec3 : Type 0
+Vec3 = vector-Vec3 ℤ
+
+abbrev pub Vec4 : Type 0
+Vec4 = vector-Vec4 ℤ
+
+abbrev pub vec3 : ℤ → ℤ → ℤ → Vec3
+vec3 x y z = record { x = x; y = y; z = z }
+
+abbrev pub vec4 : ℤ → ℤ → ℤ → ℤ → Vec4
+vec4 x y z w = record { x = x; y = y; z = z; w = w }
+
+-- Every part is at most `limit` from zero.
+abbrev pub Vec3Within : ℤ → Vec3 → Type 0
+Vec3Within limit v = Within limit v.x × Within limit v.y × Within limit v.z
+
+abbrev pub Vec4Within : ℤ → Vec4 → Type 0
+Vec4Within limit v = Within limit v.x × Within limit v.y × Within limit v.z × Within limit v.w
+
+-- The exact sums of products, in steps of 1/2^32.
+abbrev pub dot3 : Vec3 → Vec3 → ℤ
+dot3 a b = a.x *ℤ b.x +ℤ a.y *ℤ b.y +ℤ a.z *ℤ b.z
+
+abbrev pub dot4 : Vec4 → Vec4 → ℤ
+dot4 a b = a.x *ℤ b.x +ℤ a.y *ℤ b.y +ℤ a.z *ℤ b.z +ℤ a.w *ℤ b.w
+
+-- A sum of products as an Fx: rounded down once, then clamped.
+abbrev pub narrowed : ℤ → ℤ
+narrowed sum = clamp (floor_div sum 65536)
+
+abbrev pub cross : Vec3 → Vec3 → Vec3
+cross a b = vec3
+    (narrowed (a.y *ℤ b.z -ℤ a.z *ℤ b.y))
+    (narrowed (a.z *ℤ b.x -ℤ a.x *ℤ b.z))
+    (narrowed (a.x *ℤ b.y -ℤ a.y *ℤ b.x))
+
+-- `r` is the square root of v · v, rounded down.
+abbrev pub IsLength : Vec3 → ℤ → Type 0
+IsLength v r = pos 0 ≤ℤ r × r *ℤ r ≤ℤ dot3 v v × dot3 v v <ℤ (r +ℤ pos 1) *ℤ (r +ℤ pos 1)
+
+abbrev pub divided : Vec3 → ℤ → Vec3
+divided v r = vec3 (clamp (quotient v.x r)) (clamp (quotient v.y r)) (clamp (quotient v.z r))
+
+-- ---- Steps of the proofs: under the unit bound, no product passes 2^60.
+
+abbrev pub square_bound : ℤ
+square_bound = unit_bound *ℤ unit_bound
+
+pub record Dot3Fits (a b : Vec3) : Type 0 where
+  pub x : Within square_bound (a.x *ℤ b.x)
+  pub y : Within square_bound (a.y *ℤ b.y)
+  pub z : Within square_bound (a.z *ℤ b.z)
+
+pub record Dot4Fits (a b : Vec4) : Type 0 where
+  pub x : Within square_bound (a.x *ℤ b.x)
+  pub y : Within square_bound (a.y *ℤ b.y)
+  pub z : Within square_bound (a.z *ℤ b.z)
+  pub w : Within square_bound (a.w *ℤ b.w)
+
+pub record CrossFits (a b : Vec3) : Type 0 where
+  pub xy : Within square_bound (a.x *ℤ b.y)
+  pub yx : Within square_bound (a.y *ℤ b.x)
+  pub yz : Within square_bound (a.y *ℤ b.z)
+  pub zy : Within square_bound (a.z *ℤ b.y)
+  pub zx : Within square_bound (a.z *ℤ b.x)
+  pub xz : Within square_bound (a.x *ℤ b.z)

@@ -1,0 +1,66 @@
+//! The matrix chain of the playground's SCENE.md, from any sines and cosines between -1 and 1.
+//!
+//! Each product needs its entries within the unit bound. A `prove!` line says how large a product's entries
+//! can get: `MulWithin a_limit b_limit limit a b` holds if 4 * a_limit * b_limit is at most `limit`, in units.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use badger_math::{Fx, Mat4, Vec4};
+
+ghost {
+    from Rattle.badger_math.specs use Within;
+    from Rattle.badger_math.specs.Matrix use MatWithin, MulWithin, TransformWithin, units;
+    from Rattle.badger_math.specs.Vector use Vec4Within;
+};
+
+/// projection * (view * model)
+pub fn scene_matrix(sin_yaw: Fx, cos_yaw: Fx, sin_pitch: Fx, cos_pitch: Fx) -> Mat4
+    requires yaw { Within (units 1) sin_yaw × Within (units 1) cos_yaw }
+    requires pitch { Within (units 1) sin_pitch × Within (units 1) cos_pitch }
+    ensures bounded { MatWithin (units 640) result }
+{
+    let rx = Mat4::rotation_x(sin_pitch, cos_pitch);
+    let ry = Mat4::rotation_y(sin_yaw, cos_yaw);
+    prove! { MulWithin (units 1) (units 1) (units 4) rx ry };
+    let model = rx.mul(&ry);
+
+    let view = Mat4::translation(Fx::ZERO, Fx::ZERO, Fx::from_int(-5));
+    prove! { MulWithin (units 5) (units 4) (units 80) view model };
+    let view_model = view.mul(&model);
+
+    let projection =
+        Mat4::perspective(Fx::from_raw(111_411), 640, 360, Fx::from_raw(4_096), Fx::from_int(16));
+    prove! { MulWithin (units 2) (units 80) (units 640) projection view_model };
+    projection.mul(&view_model)
+}
+
+/// A corner of the cube, whose parts are 1 or -1, in clip space.
+pub fn clip_corner(mvp: &Mat4, x: Fx, y: Fx, z: Fx) -> Vec4
+    requires matrix { MatWithin (units 640) mvp.now }
+    requires corner { Within (units 1) x × Within (units 1) y × Within (units 1) z }
+    ensures bounded { Vec4Within (units 2560) result }
+{
+    let corner = Vec4::new(x, y, z, Fx::ONE);
+    prove! { TransformWithin (units 640) (units 1) (units 2560) mvp.now corner };
+    mvp.transform(corner)
+}
+
+fn side(positive: bool) -> Fx
+    ensures { Within (units 1) result }
+{
+    if positive { Fx::ONE } else { Fx::from_int(-1) }
+}
+
+/// All eight corners: number `4i + 2j + k` has x from i, y from j and z from k.
+pub fn clip_corners(sin_yaw: Fx, cos_yaw: Fx, sin_pitch: Fx, cos_pitch: Fx) -> [Vec4; 8]
+    requires yaw { Within (units 1) sin_yaw × Within (units 1) cos_yaw }
+    requires pitch { Within (units 1) sin_pitch × Within (units 1) cos_pitch }
+{
+    let mvp = scene_matrix(sin_yaw, cos_yaw, sin_pitch, cos_pitch);
+    let mut corners = [Vec4::new(Fx::ZERO, Fx::ZERO, Fx::ZERO, Fx::ZERO); 8];
+    for n in 0..8 {
+        corners[n] = clip_corner(&mvp, side(n & 4 != 0), side(n & 2 != 0), side(n & 1 != 0));
+    }
+    corners
+}

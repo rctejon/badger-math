@@ -5,6 +5,9 @@ from RattleIntegers.Integer use floor_div, ltb_ℤ, neg_ℤ, magnitude
 
 pub mod Angle
 pub from Angle use *
+pub mod Lemmas
+pub mod Matrix
+pub mod Vector
 
 -- Clauses see a number by its raw integer: an `Fx` is raw / 65536, a `Wide` is raw / 2^32.
 
