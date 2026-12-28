@@ -5,8 +5,8 @@ use crate::vector::{Vec4, dot4};
 
 ghost {
     from Rattle.badger_math.specs.Matrix use
-        MatWithin, depth_slope, identity, mat_mul, mat_vec, perspective, rotation_x, rotation_y, rotation_z,
-        row_mul, translation
+        IsRoomy, MatWithin, depth_slope, identity, mat_mul, mat_vec, perspective, rotation_x, rotation_y, rotation_z,
+        row_mul, translation, units
 };
 ghost { from Rattle.badger_math.specs.Vector use Vec4Within };
 ghost { from RattleIntegers.Integer use floor_div };
@@ -153,5 +153,32 @@ impl Mat4 {
             z: dot4(self.z, v).narrow(),
             w: dot4(self.w, v).narrow(),
         }
+    }
+    /// `mul`, for a caller that has to show how large the result can get. In whole units, if the entries of
+    /// `self` are at most `A` and those of `other` at most `B`, those of the result are at most `LIMIT`,
+    /// which may be any number that is at least `4 * A * B`.
+    pub fn mul_bounded<const A: u32, const B: u32, const LIMIT: u32>(&self, other: &Mat4) -> Mat4
+        requires allowed { A ≤ 16384 × B ≤ 16384 }
+        requires bounded { MatWithin (units A) self.now × MatWithin (units B) other.now }
+        requires room { 4 * A * B ≤ LIMIT }
+        ensures { result ≡ mat_mul self.now other.now }
+        ensures bounded { MatWithin (units LIMIT) result }
+    {
+        prove! { MatWithin (units LIMIT) (mat_mul self.now other.now) };
+        self.mul(other)
+    }
+
+    /// `transform`, for a caller that has to show how large the result can get. In whole units, if the
+    /// entries of `self` are at most `A` and the parts of `v` at most `B`, those of the result are at most
+    /// `LIMIT`, which may be any number that is at least `4 * A * B`.
+    pub fn transform_bounded<const A: u32, const B: u32, const LIMIT: u32>(&self, v: Vec4) -> Vec4
+        requires allowed { A ≤ 16384 × B ≤ 16384 }
+        requires bounded { MatWithin (units A) self.now × Vec4Within (units B) v }
+        requires room { 4 * A * B ≤ LIMIT }
+        ensures { result ≡ mat_vec self.now v }
+        ensures bounded { Vec4Within (units LIMIT) result }
+    {
+        prove! { Vec4Within (units LIMIT) (mat_vec self.now v) };
+        self.transform(v)
     }
 }

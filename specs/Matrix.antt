@@ -89,17 +89,9 @@ mat_mul a b = mat4 (row_mul a.x b) (row_mul a.y b) (row_mul a.z b) (row_mul a.w 
 abbrev pub mat_vec : Mat4 → Vec4 → Vec4
 mat_vec m v = vec4 (narrowed (dot4 m.x v)) (narrowed (dot4 m.y v)) (narrowed (dot4 m.z v)) (narrowed (dot4 m.w v))
 
--- ---- Bounds, for a caller that has to show that its next product is allowed
+-- ---- How large the parts of a product can get
 
 -- An entry of a product sums four products of at most `a_limit * b_limit`, and is that sum / 65536.
 -- So `limit` bounds it if 4 * a_limit * b_limit ≤ 65536 * limit.
 abbrev pub IsRoomy : (a_limit b_limit limit : ℤ) → Type 0
 IsRoomy a_limit b_limit limit = pos 4 *ℤ (a_limit *ℤ b_limit) ≤ℤ pos 65536 *ℤ limit
-
--- If a's entries are within `a_limit` and b's within `b_limit`, then those of a * b are within `limit`.
--- To use one of these, state it by `prove!`, with `with_bounds` as the crate's default tactic.
-pub record MulWithin (a_limit b_limit limit : ℤ) (a b : Mat4) : Type 0 where
-  pub entries : MatWithin limit (mat_mul a b)
-
-pub record TransformWithin (m_limit v_limit limit : ℤ) (m : Mat4) (v : Vec4) : Type 0 where
-  pub parts : Vec4Within limit (mat_vec m v)

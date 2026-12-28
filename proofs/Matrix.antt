@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Matrix ⦃this_target : ThisTarget⦄ where
+
+from Rattle.badger_math.crate.needs use
+    matrix-impl-Mat4-mul_bounded-prove-goal, matrix-impl-Mat4-transform_bounded-prove-goal
+from Rattle.badger_math.specs.Lemmas.Bounds use mul_within, transform_within
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub matrix-impl-Mat4-mul_bounded-prove {𝓁} : matrix-impl-Mat4-mul_bounded-prove-goal {𝓁}
+matrix-impl-Mat4-mul_bounded-prove g known =
+    let bounded = known.requires.bounded in
+    let room = known.requires.room in
+    mul_within _ _ _ _ _ bounded.0 bounded.1 (grind only (auto, room))
+
+pub matrix-impl-Mat4-transform_bounded-prove {𝓁} : matrix-impl-Mat4-transform_bounded-prove-goal {𝓁}
+matrix-impl-Mat4-transform_bounded-prove g known =
+    let bounded = known.requires.bounded in
+    let room = known.requires.room in
+    transform_within _ _ _ _ _ bounded.0 bounded.1 (grind only (auto, room))

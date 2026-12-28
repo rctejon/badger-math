@@ -1,10 +1,10 @@
--- How large the entries of a product can get. A crate that multiplies matrices takes `with_bounds` as its
--- default tactic, and states `MulWithin` or `TransformWithin` before the next product.
+-- How large the parts of a product can get. `Mat4::mul_bounded` and `Mat4::transform_bounded` state these
+-- for whole units, so most callers don't need this file.
 
 from RattleGenerated.Prelude use pos, ℕ, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌
 from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
 from Rattle.badger_math.specs use Within
-from Rattle.badger_math.specs.Matrix use IsRoomy, Mat4, MatWithin, MulWithin, TransformWithin, row_mul
+from Rattle.badger_math.specs.Matrix use IsRoomy, Mat4, MatWithin, mat_mul, mat_vec, row_mul
 from Rattle.badger_math.specs.Vector use Vec4, Vec4Within, dot4, narrowed
 from Rattle.core.specs.Lemmas.Auto use auto
 from RattleIntegers.Integer use negsuc
@@ -41,11 +41,10 @@ dot_within A B C r v hr hv room =
       room
 
 pub transform_within : (A B C : ℤ) (m : Mat4) (v : Vec4)
-    → MatWithin A m → Vec4Within B v → IsRoomy A B C → TransformWithin A B C m v
-transform_within A B C m v hm hv room = record {
-  parts = (dot_within A B C m.x v hm.0 hv room, dot_within A B C m.y v hm.1 hv room,
-           dot_within A B C m.z v hm.2 hv room, dot_within A B C m.w v hm.3 hv room);
-}
+    → MatWithin A m → Vec4Within B v → IsRoomy A B C → Vec4Within C (mat_vec m v)
+transform_within A B C m v hm hv room =
+    (dot_within A B C m.x v hm.0 hv room, dot_within A B C m.y v hm.1 hv room,
+     dot_within A B C m.z v hm.2 hv room, dot_within A B C m.w v hm.3 hv room)
 
 pub row_within : (A B C : ℤ) (r : Vec4) (b : Mat4)
     → Vec4Within A r → MatWithin B b → IsRoomy A B C → Vec4Within C (row_mul r b)
@@ -56,10 +55,7 @@ row_within A B C r b hr hb room =
     , dot_within A B C r _ hr (hb.0.3, hb.1.3, hb.2.3, hb.3.3) room)
 
 pub mul_within : (A B C : ℤ) (a b : Mat4)
-    → MatWithin A a → MatWithin B b → IsRoomy A B C → MulWithin A B C a b
-mul_within A B C a b ha hb room = record {
-  entries = (row_within A B C a.x b ha.0 hb room, row_within A B C a.y b ha.1 hb room,
-             row_within A B C a.z b ha.2 hb room, row_within A B C a.w b ha.3 hb room);
-}
-
-pub ruleset with_bounds = (auto, mul_within, transform_within)
+    → MatWithin A a → MatWithin B b → IsRoomy A B C → MatWithin C (mat_mul a b)
+mul_within A B C a b ha hb room =
+    (row_within A B C a.x b ha.0 hb room, row_within A B C a.y b ha.1 hb room,
+     row_within A B C a.z b ha.2 hb room, row_within A B C a.w b ha.3 hb room)
