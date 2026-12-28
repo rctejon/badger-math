@@ -1,0 +1,17 @@
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+
+-- SplitMix64, as in https://prng.di.unimi.it/splitmix64.c. Every sum and product wraps: it is taken modulo 2^64.
+
+abbrev pub wrap : ℕ → ℕ
+wrap x = x % 2 ^ 64
+
+-- z ^ (z >> bits)
+abbrev pub fold : (bits z : ℕ) → ℕ
+fold bits z = bit_xor z (z / 2 ^ bits)
+
+abbrev pub mix : ℕ → ℕ
+mix z = fold 31 (wrap (fold 27 (wrap (fold 30 z * 0xbf58476d1ce4e5b9)) * 0x94d049bb133111eb))
+
+-- Draw n, counted from 0. The published generator has added its step n + 1 times by then.
+abbrev pub draw : (seed stream n : ℕ) → ℕ
+draw seed stream n = mix (wrap (wrap (seed + mix stream) + wrap (wrap (n + 1) * 0x9e3779b97f4a7c15)))

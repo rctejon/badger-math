@@ -1,3 +1,5 @@
+pub mod Rng
+pub from Rattle.badger_math.specs.Rng use draw, mix
 from RattleGenerated.Prelude use pos, ℤ, ◌-ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌, ◌<ℤ◌, ℕ, cond
 from RattleIntegers.Integer use floor_div, ltb_ℤ, neg_ℤ, magnitude
 

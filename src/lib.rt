@@ -8,5 +8,9 @@
 #![total]
 
 pub mod fx;
+pub mod rng;
+pub mod root;
 
 pub use fx::{Fx, Wide};
+pub use rng::{below, draw};
+pub use root::isqrt;
