@@ -266,7 +266,6 @@ fn check_builders() -> bool {
     check.report()
 }
 
-#[unconfined]
 /// A whole column at a time, of every length up to 40, with extremes in it.
 fn check_slices(numbers: &mut Numbers) -> bool {
     let mut check = Check::new("add_scaled");
